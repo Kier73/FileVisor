@@ -43,3 +43,45 @@ jobs:
         env:
           PYTHONPATH: src:deps/Structural-Vision/src:deps/VL-64/src:deps/VL-64
         run: python -m unittest discover -s tests -p "test_integrations.py" -v
+
+  live-range-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Exercise the pinned HTTPS transport against a public origin
+        env:
+          PYTHONPATH: src
+        run: |
+          python - <<'PY'
+          import hashlib
+          from filevisor import RemoteHTTPSource, ResourceBudget
+
+          url = "https://raw.githubusercontent.com/python/cpython/main/README.rst"
+          source = RemoteHTTPSource(
+              url,
+              allowed_hosts={"raw.githubusercontent.com"},
+              budget=ResourceBudget(max_bytes=128, max_requests=3),
+          )
+          descriptor = source.describe()
+          if descriptor.size is None or descriptor.size < 64:
+              raise SystemExit("Origin did not provide usable object length")
+          observed = source.read_range(0, 64)
+          if observed.data[:5] != b"Python":
+              raise SystemExit("Unexpected bytes from pinned public fixture")
+          if observed.content_digest != hashlib.sha256(observed.data).hexdigest():
+              raise SystemExit("Observation digest mismatch")
+          if observed.scope != "verified-range":
+              raise SystemExit("A 64-byte prefix was incorrectly marked complete")
+          print({
+              "source_id": descriptor.source_id,
+              "revision_strength": descriptor.revision_strength,
+              "range": [observed.start, observed.end],
+              "total_length": observed.total_length,
+              "bytes_transferred": observed.bytes_transferred,
+              "sha256": observed.content_digest,
+              "scope": observed.scope,
+          })
+          PY
