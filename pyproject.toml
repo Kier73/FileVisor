@@ -9,6 +9,9 @@ description = "Bounded remote observation and navigation for hosted information"
 requires-python = ">=3.11"
 dependencies = []
 
+[project.optional-dependencies]
+duckdb = ["duckdb>=1.4,<3", "fsspec>=2024.3"]
+
 [project.scripts]
 filevisor = "filevisor.cli:main"
 
