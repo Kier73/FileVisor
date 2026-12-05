@@ -272,7 +272,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             body = observation.data
             self.send_response(206)
             self._send_common_headers()
-            self.send_header("Content-Type", descriptor.media_type or "application/pdf")
+            self.send_header("Content-Type", "application/pdf")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Content-Range", f"bytes {observation.start}-{observation.end}/{observation.total_length}")
             self.send_header("Accept-Ranges", "bytes")
