@@ -578,3 +578,13 @@ The first API test run passed with the full core suite. Run 47567884039 reports 
 ### Why this matters
 
 FileVisor now has a general application-facing pipe, not only a CLI or PDF-specific gateway. A local program can express an exact observation request and consume a progressive, evidence-bearing stream without importing FileVisor's Python package. A future MCP adapter can call this stable local service rather than duplicating transport policy.
+
+### Full API verification
+
+Run [47567998346](https://github.com/Kier73/FileVisor/actions/runs/47567998346) passed all four CI jobs after the API and CLI integration:
+- Core: 54 tests discovered, 46 passed and 8 optional skips.
+- Ecosystem integration: 8/8 passed.
+- Live HTTPS range smoke and range/full baseline: passed.
+- Chromium PDF.js page navigation: passed.
+
+The local NDJSON pipe is now exercised end-to-end over a real loopback HTTP server with a fake upstream range origin. It verifies authenticated stateless observation, streamed plan/evidence/result/receipt, receipt verification, signed-query redaction, and refusal of cross-origin or unsupported memory requests.
