@@ -113,10 +113,18 @@ class LocalPDFRangeServerTests(unittest.TestCase):
         page = body.decode("utf-8")
         self.assertEqual(status, 200)
         self.assertIn("content-security-policy", headers)
-        self.assertIn("disableStream: true", page)
-        self.assertIn("disableAutoFetch: true", page)
-        self.assertIn("rangeChunkSize: 65536", page)
-        self.assertIn("./document.pdf", page)
+        self.assertIn('src="./viewer.js"', page)
+        self.assertNotIn("unsafe-inline", headers["content-security-policy"])
+        js_status, js_headers, js_body = self.request(
+            server, "GET", f"/{server.token}/viewer.js",
+        )
+        viewer_js = js_body.decode("utf-8")
+        self.assertEqual(js_status, 200)
+        self.assertEqual(js_headers["content-type"], "text/javascript; charset=utf-8")
+        self.assertIn("disableStream: true", viewer_js)
+        self.assertIn("disableAutoFetch: true", viewer_js)
+        self.assertIn("rangeChunkSize: 65536", viewer_js)
+        self.assertIn("./document.pdf", viewer_js)
 
     def test_host_and_origin_checks_reject_cross_site_requests(self):
         source = self.make_source(response(0, 0, 10, b"%"))
