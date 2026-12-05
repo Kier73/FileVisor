@@ -91,7 +91,7 @@ jobs:
         run: python benchmarks/range_vs_full.py
 
   browser-pdf-smoke:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
