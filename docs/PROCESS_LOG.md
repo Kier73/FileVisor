@@ -416,3 +416,18 @@ The four-repository model path is now connected without copying their core algor
 
 Structural-Vision remains the generic observation/provenance layer. Its contracts are already bridged independently.
 
+
+### Follow-up: aggregate budgets and measured VL-I reuse
+
+The VL-I adapter now has its own aggregate defaults of 16 MiB accepted source bytes and 4,096 requests across its registered shards, in addition to each RemoteHTTPSource's per-source byte, request, memory, timeout, and revision limits. A test proves an over-budget tensor range is refused before any transport request.
+
+The pinned integration suite now passes 7/7 tests. The VL-I bridge diagnostic reports:
+
+- first probe: 3 FileVisor remote requests, 245 response-body bytes;
+- retained ranges: 3;
+- second identical probe: 0 additional remote requests;
+- avoided upstream payload bytes on reuse: 245;
+- both probes: WEIGHT_BACKED_NORMALIZATION_SLICE_VERIFIED.
+
+The core-only suite exposed one more optional-dependency edge: the standalone VL-I host-budget test also imports the VL-64 index admission module. It is now skipped when that upstream checkout is absent, just like the full VL-I bridge test. The next CI run will verify the corrected core-only behavior.
+
