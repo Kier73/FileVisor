@@ -109,7 +109,7 @@ The integration rule is composition by contract. Existing identities and evidenc
 
 ## Run the first runtime
 
-The current runtime is a standard-library Python package. It performs metadata inspection and bounded HTTPS range reads; it does not yet parse documents or cache payloads.
+The current runtime is a standard-library Python package. It performs metadata inspection and bounded HTTPS range reads, and includes a prototype loopback PDF.js range viewer. It does not cache payloads.
 
 Run directly from a checkout:
 
@@ -123,6 +123,18 @@ PYTHONPATH=src python -m filevisor read \
 ~~~
 
 The read command emits JSON Lines: plan, evidence, result, and receipt. The result includes base64 for the exact requested bytes. FileVisor requires an explicit hostname allowlist, HTTPS on port 443, public DNS addresses, and a valid partial response. Redirects and full-body fallbacks are refused. A strong ETag is bound with If-Match when available.
+
+Open a remote PDF in a local browser viewer without downloading the whole document:
+
+~~~bash
+PYTHONPATH=src python -m filevisor serve-pdf \
+  https://files.example.org/report.pdf \
+  --allow-host files.example.org
+~~~
+
+The command prints a tokenized loopback URL. The viewer uses PDF.js with bounded range requests. See [Local PDF viewer](docs/LOCAL_VIEWER.md) for the security model and current limitations.
+
+
 
 Run the tests without installing any optional dependency:
 
@@ -146,7 +158,7 @@ The first executable slice now exists under src/filevisor/:
 
 The current CI has separate core and cross-repository bridge jobs. The core test suite uses deterministic fake HTTP responses; it does not yet claim a live external HTTP integration benchmark. PDF, Parquet, Safetensors, adaptive observation, and memory remain later phases.
 
-See the [implementation plan](docs/IMPLEMENTATION_PLAN.md), [process log](docs/PROCESS_LOG.md), and [security model](docs/SECURITY.md) for the exact state and limitations.
+See the [implementation plan](docs/IMPLEMENTATION_PLAN.md), [process log](docs/PROCESS_LOG.md), [benchmark notes](docs/BENCHMARKS.md), [local PDF viewer](docs/LOCAL_VIEWER.md), and [security model](docs/SECURITY.md) for the exact state and limitations.
 
 ## First milestone
 
