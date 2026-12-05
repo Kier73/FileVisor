@@ -128,7 +128,7 @@ class ECPUDataGroundBridgeTests(unittest.TestCase):
         self.assertEqual(ui["source"]["range"]["start"], observation.start)
         self.assertEqual(ui["source"]["locator"], "https://example.org/large.json")
         self.assertTrue(ui["source"]["locator_sha256"])
-        self.assertNotIn("fixture-secret", json.dumps(ui))
+        self.assertNotIn("fixture-secret", str(ui))
         from dataclasses import replace
         tampered = replace(claim, structure={"domain": "forged"})
         with self.assertRaises(ValueError):
