@@ -172,20 +172,3 @@ The current CI has separate core, pinned cross-repository, live HTTPS range-smok
 
 See the [implementation plan](docs/IMPLEMENTATION_PLAN.md), [process log](docs/PROCESS_LOG.md), [benchmark notes](docs/BENCHMARKS.md), [local PDF viewer](docs/LOCAL_VIEWER.md), [candidate interpretation](docs/CLASSIFIER.md), and [security model](docs/SECURITY.md) for the exact state and limitations.
 
-## First milestone
-
-Build a small, testable vertical slice:
-
-1. Accept one HTTPS URL and a typed user intention.
-2. Pin the remote representation and discover its size, validators, and range support.
-3. Read a bounded metadata region and validate the response.
-4. Interpret one supported format without materializing the whole file.
-5. Stream a typed result with source identity, observed ranges, completeness, and resource costs.
-6. Demonstrate that an unchanged source can answer a second intention without re-reading already retained evidence, when the caller enables memory.
-7. Demonstrate that stateless mode retains no source bytes after the request.
-
-The first benchmark should compare bytes transferred, peak memory, time-to-first-useful-result, total latency, and correctness against a full-download baseline.
-
-## Status
-
-Research-backed product architecture; implementation has not started. See [Architecture](docs/ARCHITECTURE.md) and [Research precedents](docs/RESEARCH.md).
