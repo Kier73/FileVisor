@@ -203,5 +203,5 @@ The first runtime slice is implemented as follows:
 
 The bridge tests check the actual pinned upstream implementations rather than a copied contract. Current CI pins Structural-Vision commit f46aa6ce1d17ea81d80d689d2b57f06b4b10d05c, VL-64 commit e3242bcf5cb51bd54b3b195f4b2148128169380d, E-CPU commit 32e7e84db8123277b5df2d7d567cbbdccdf4f8c6, and VL-I commit 9ccd0efa3037da6f5709ffd0865a517a2f3c9a65. This pin is deliberate: integration behavior must not silently drift when an upstream main branch changes.
 
-The initial runtime is stateless. It has no format parser, cache, browser renderer, local API server, or source-side query planner yet. These are planned capabilities, not current claims.
+The core HTTP range runtime has no implicit cache. Current additions include a PDF.js browser renderer behind a tokenized loopback gateway, an optional E-CPU DataGround candidate-interpretation adapter with caller-supplied page-backed retention, and a VL-I qualified model-shard range host. There is no generic persistent cache, broad format registry, or source-side query planner yet.
 
