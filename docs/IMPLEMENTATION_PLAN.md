@@ -193,14 +193,15 @@ Each adapter must declare:
 
 ## Current execution order
 
-1. Phase 0 — complete: product charter, architecture, research, plan, process log, benchmark notes, and security model are committed.
-2. Phase 1 — implemented: immutable source, revision, range, resource-budget, event, and receipt contracts; deterministic digest and receipt tests.
-3. Phase 2 — implemented and live-smoke-tested: HTTPS admission, explicit host allowlisting, public-address filtering, socket-level IP pinning with TLS hostname verification, redirect refusal, strict range validation, strong ETag consistency, weak-validator checks, and refusal of multi-range use when no revision validator exists.
+1. Phase 0 — complete: product charter, architecture, research, plan, process log, benchmark notes, local viewer guide, and security model are committed.
+2. Phase 1 — implemented: immutable source, revision, range, resource-budget, event, and receipt contracts; deterministic identity and receipt tests.
+3. Phase 2 — implemented and live-smoke-tested: HTTPS admission, explicit host allowlisting, public-address filtering, socket-level IP pinning with TLS hostname verification, redirect refusal, strict range validation, strong ETag consistency, weak-validator checks, cumulative byte/request/memory/time ceilings, and refusal of multi-range use when no revision validator exists.
 4. Phase 3 — implemented and tested: range-first bootstrap, progressive plan/evidence/result/receipt event stream, receipt self-verification, and exact distinction between verified subrange and complete-object observation.
-5. Phase 4 — initial CLI implemented: metadata inspection and bounded range reads emit JSONL. Credential flows and long-running consumer service remain open.
+5. Phase 4 — implemented prototype: JSONL CLI plus tokenized, read-only, loopback-only PDF.js range gateway. The gateway forwards browser Range requests through the same source provider and enforces Host/Origin, revision, request and byte policies.
 6. Phase 6 — first bridges implemented and tested against pinned upstream commits: VL-64 Generic Byte Fabric capture/Ground and Structural-Vision SourceRef/Ground/ObserverIntention/ObservationReceipt. VL-I remains a documented future model-family adapter.
 7. Benchmark milestone — complete for one immutable public fixture: 64/8,920 response-body bytes, 99.2825% reduction, one request versus one request, identical prefix digest. A prior two-request design measured worse latency; range-first removed the extra round trip. See docs/BENCHMARKS.md.
-8. Next: build a read-only, loopback-only local range gateway with per-session token and strict Host/Origin validation. Use it as the browser-facing source for a PDF.js consumer demo. Then add a larger Parquet/DuckDB query benchmark.
+8. Core and gateway verification — 43 tests pass (2 optional cross-repository tests are skipped in the core-only job); the separate upstream integration job passes both tests; the live HTTPS smoke and range benchmark pass. See the Actions run linked in docs/PROCESS_LOG.md.
+9. Next: add browser automation against a small immutable PDF fixture and verify page navigation causes only bounded Range requests. Then broaden range syntax if PDF.js needs open-ended/suffix requests, package the PDF.js worker locally, and move to a larger Parquet/DuckDB benchmark.
 
 ## Decision register
 
