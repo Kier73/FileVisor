@@ -39,8 +39,8 @@ class LocalPDFRangeServerTests(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
         self.addCleanup(thread.join, 2)
+        self.addCleanup(server.shutdown)
         return server
 
     def request(self, server, method, path, headers=None):
@@ -155,7 +155,7 @@ class LocalPDFRangeServerTests(unittest.TestCase):
         self.assertEqual(source.request_count, 0)
 
     def test_unversioned_remote_source_is_not_exposed_as_multi_range_resource(self):
-        source = self.make_source(response(0, 0, 10, b"%", etag=None))
+        source = self.make_source(response(0, 1, 10, b"%P", etag=None))
         server = self.start_server(source)
         status, _, body = self.request(
             server, "GET", f"/{server.token}/document.pdf",
