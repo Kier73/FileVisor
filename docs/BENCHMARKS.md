@@ -91,3 +91,21 @@ The reduction is modest because this particular PDF required most of its object 
 
 The test uses an immutable fixture and records the actual request headers and response statuses. It does not test every page, annotations, embedded media, or arbitrary PDF variants.
 
+
+## 2026-12-05 — VL-I / VL-64 / E-CPU model-range bridge
+
+**Fixture:** deterministic synthetic Safetensors shard with one 64-element BF16 tensor; not pretrained weights.  
+**Integration:** FileVisor RemoteHTTPSource → FileVisorVLIHost → VL-I QualifiedPretrainedRangeMemory → VL-64 QualifiedShardNavigator → E-CPU page-backed retained ranges.  
+**CI run:** [47566529936](https://github.com/Kier73/FileVisor/actions/runs/47566529936)
+
+| Measurement | First tensor probe | Second identical probe |
+|---|---:|---:|
+| FileVisor remote range requests | 3 | 0 |
+| Remote response-body bytes | 245 | 0 |
+| Retained ranges available | 3 | 3 |
+| Tensor probe result | verified | verified |
+
+The second probe returned the same weight-backed normalization result and numerical error while making no additional FileVisor source request. E-CPU/VL-I served all three exact ranges from retained page-backed memory, preserving the original witness chain.
+
+This verifies the cross-repository memory path and source-reuse behavior on a synthetic fixture. It does not claim a live download or inference benchmark against the full Qwen checkpoint. The actual hosted model source still requires a caller-supplied direct, revision-pinned shard URL with a strong ETag.
+
