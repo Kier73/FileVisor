@@ -171,3 +171,34 @@ The transport has enough evidence to support a consumer-facing local range gatew
 
 That gateway can become the substrate for PDF.js, allowing a browser viewer to navigate a hosted PDF through FileVisor while the full PDF remains remote. The gateway must refuse unversioned sources for multi-range sessions and must not add a cache by default.
 
+
+## 2026-12-05 — Session 004: first consumer-facing local PDF range gateway
+
+### Implemented
+
+- Added LocalPDFRangeServer in src/filevisor/server.py. It binds only to 127.0.0.1 and exposes one pre-admitted remote source under a cryptographically random per-process path token.
+- Added a read-only PDF.js viewer. It uses a pinned matching PDF.js 4.10.38 API/worker pair and requests explicit 64 KiB ranges with streaming and automatic prefetch disabled.
+- Added the serve-pdf CLI command. The source URL and allowlisted hostname are fixed at process start; HTTP requests cannot submit or replace remote URLs.
+- Browser Range requests are translated into the existing RemoteHTTPSource.read_range method. The gateway does not implement a second remote transport and does not persist a local copy.
+- Added Host and Origin checks, no CORS, no-store/nosniff/no-referrer/same-origin headers, restrictive CSP, tokenized paths, single-range admission, and refusal of unknown-revision sources.
+- Added separate per-range and cumulative source-byte budgets. The PDF viewer session defaults to 1 MiB maximum per range, 64 MiB cumulative response-body bytes, 256 requests, 2 MiB per-observation memory ceiling, and a 15-second request timeout.
+- Added docs/LOCAL_VIEWER.md with the data path, run command, security boundary, dependencies, and current limitations.
+
+### Test-driven corrections
+
+- The first gateway CI run had one test failure because the test normalized all response header names to lowercase but asserted the CSP header with mixed case. The server response was correct; the assertion was corrected to lowercase.
+- Added tests for remote range forwarding, strong ETag propagation, one-byte HEAD bootstrap, tokenized viewer route, PDF.js bounded-fetch settings, Host/Origin rejection, missing/multiple range refusal, unversioned-source refusal, and non-loopback binding.
+- Added a cumulative byte-budget test and receipt accounting for bytes transferred.
+- Latest verified core suite: 43 tests passed, 2 optional integration tests skipped in the core-only job.
+- Separate integration job: 2/2 upstream bridge tests passed.
+- Live HTTPS range smoke and range-vs-full benchmark passed.
+- CI run: https://github.com/Kier73/FileVisor/actions/runs/47564433959.
+
+### Current consumer behavior
+
+The gateway is a useful prototype, not yet a release-ready PDF viewer. It supports a single explicit byte range per request, requires a revision validator for multi-range consistency, and uses a CDN-hosted PDF.js API/worker pair. It has not yet been tested in an automated real browser. The next gate is a browser-level test with a pinned PDF fixture that inspects the actual Range request sequence and proves the server never returns the full object implicitly.
+
+### Architectural note
+
+The local gateway confirms that FileVisor can serve as a virtual file provider to an existing consumer. PDF.js does not need to know about the remote origin, credentials, revision checks, or source-address translation. It sees a same-origin, read-only HTTP resource with standard Range semantics. FileVisor remains the navigator and evidence boundary; PDF.js remains the specialized document interpreter.
+
