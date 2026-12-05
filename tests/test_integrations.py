@@ -470,6 +470,10 @@ class DuckDBFileVisorTests(unittest.TestCase):
         self.assertLess(source.bytes_transferred, 4 * 1024 * 1024)
         self.assertEqual(source.cached_descriptor.revision_strength, "strong")
         self.assertEqual(source.request_count, transport.calls)
+        self.assertGreater(len(filesystem.observations), 0)
+        provenance = filesystem.to_dict()
+        self.assertEqual(provenance["sources"][0]["revision_strength"], "strong")
+        self.assertTrue(all(item["epistemic_status"] == "exact" for item in provenance["observations"]))
         print("DUCKDB_FILEVISOR_PARQUET=" + json.dumps({
             "file_size_bytes": len(parquet_bytes),
             "remote_response_body_bytes": source.bytes_transferred,
