@@ -27,7 +27,7 @@ def observe_range(source, start: int, length: int) -> Iterator[ObservationEvent]
         "byte_count": len(observation.data),
         "sha256": observation.content_digest,
         "scope": observation.scope,
-        "complete_object": False,
+        "complete_object": observation.scope == "complete-object",
     }, data=observation.data)
     receipt = ObservationReceipt.create(
         source_id=observation.source_id,
