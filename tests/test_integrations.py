@@ -207,7 +207,6 @@ class VLIFileVisorRangeBridgeTests(unittest.TestCase):
         import re
         import socket
         import struct
-        from hashlib import sha256
         from filevisor.contracts import HTTPResponse, ResourceBudget
         from filevisor.http_range import RemoteHTTPSource
         from filevisor.integrations.vli import FileVisorVLIHost
@@ -306,7 +305,7 @@ class VLIFileVisorRangeBridgeTests(unittest.TestCase):
         self.assertEqual(host_record["receipts"][0]["filevisor_revision_strength"], "strong")
         self.assertTrue(host_record["receipts"][0]["filevisor_source_id"])
         self.assertTrue(host_record["receipts"][0]["filevisor_revision_id"])
-        self.assertEqual(sha256(fake_shard).hexdigest(), sha256(fake_shard).hexdigest())
+        self.assertEqual(host_record["receipts"][0]["receipt"]["epistemic_status"], "exact")
 
 
 if __name__ == "__main__":
