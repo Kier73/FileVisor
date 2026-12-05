@@ -6,6 +6,7 @@ import hmac
 import ipaddress
 import json
 import secrets
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
@@ -43,10 +44,10 @@ class FileVisorAPIServer(ThreadingHTTPServer):
             raise ValueError("max_concurrent must be between 1 and 32")
         self.allowed_hosts = frozenset(host.lower() for host in allowed_hosts)
         self.token = token or secrets.token_urlsafe(32)
-        if not isinstance(self.token, str) or len(self.token) < 24:
-            raise ValueError("API bearer token must contain at least 24 characters")
+        if not isinstance(self.token, str) or len(self.token) < 24 or not self.token.isascii():
+            raise ValueError("API bearer token must be ASCII and contain at least 24 characters")
         self.budget = budget or ResourceBudget()
-        self.semaphore = __import__("threading").BoundedSemaphore(max_concurrent)
+        self.semaphore = threading.BoundedSemaphore(max_concurrent)
         self.source_factory = source_factory or (
             lambda url, allowed_hosts, budget: RemoteHTTPSource(
                 url, allowed_hosts=allowed_hosts, budget=budget
