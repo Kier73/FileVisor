@@ -473,3 +473,18 @@ DuckDB remains the query planner and Parquet decoder. FileVisor owns source iden
 The first run with DuckDB/fsspec installed reached the new integration test and showed that DuckDB calls the filesystem's modified() method during Parquet discovery. The custom filesystem had not implemented it. Added modified() using the origin's Last-Modified value when available; otherwise it returns a stable epoch sentinel while source_id/revision_id remain the authoritative identity. The filesystem now also records a FileVisor ObservationReceipt for the one-byte bootstrap and every acquired range, exposed through filesystem.to_dict().
 
 The next run will verify the complete query and receipt path.
+
+### DuckDB integration result
+
+The optional integration job installed DuckDB/fsspec and the synthetic Parquet query passed after adding the fsspec modified() implementation.
+
+- Full Parquet object: 27,614,019 bytes.
+- FileVisor response-body bytes: 196,671.
+- Bytes avoided: 27,417,348 (99.288%).
+- Explicit range requests: 5.
+- Full-body GETs: zero.
+- Query result: 999,000, matching the expected aggregate.
+- One exact FileVisor ObservationReceipt is now retained per range and asserted by the test.
+
+The test's 4 MiB cumulative budget would refuse a full-file read of the 27.6 MB fixture. The successful query therefore demonstrates actual Parquet projection and row-group/predicate selectivity through FileVisor's transport boundary, not merely a mocked query result.
+
