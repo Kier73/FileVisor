@@ -65,12 +65,13 @@ def safe_source_locator(url: str) -> str:
 @dataclass(frozen=True)
 class ResourceBudget:
     max_bytes: int = 1_048_576
+    max_total_bytes: int = 16_777_216
     max_requests: int = 8
     max_memory_bytes: int = 2_097_152
     timeout_seconds: float = 10.0
 
     def __post_init__(self) -> None:
-        for name in ("max_bytes", "max_requests", "max_memory_bytes"):
+        for name in ("max_bytes", "max_total_bytes", "max_requests", "max_memory_bytes"):
             value = getattr(self, name)
             if type(value) is not int or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
