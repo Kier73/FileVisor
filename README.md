@@ -132,7 +132,7 @@ PYTHONPATH=src:/path/to/E-CPU python -m filevisor inspect \
   --allow-host files.example.org --offset 0 --length 4096
 ~~~
 
-This reports structurally admissible candidate lenses without selecting a meaning. An explicit --lens json (or another installed lens) requests one interpretation. See [Candidate interpretation](docs/CLASSIFIER.md).
+This reports structurally admissible candidate lenses without selecting a meaning. An explicit --lens json (or another installed lens) requests one verified interpretation and emits a read-only, source-grounded interactable schema. See [Candidate interpretation](docs/CLASSIFIER.md).
 
 Open a remote PDF in a local browser viewer without downloading the whole document:
 
