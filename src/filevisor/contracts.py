@@ -90,7 +90,7 @@ class ResourceBudget:
 @dataclass(frozen=True)
 class SourceDescriptor:
     source_id: str
-    locator: str
+    locator: str = field(repr=False)
     size: int | None
     media_type: str | None
     etag: str | None
