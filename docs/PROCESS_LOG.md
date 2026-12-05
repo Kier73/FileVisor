@@ -488,3 +488,15 @@ The optional integration job installed DuckDB/fsspec and the synthetic Parquet q
 
 The test's 4 MiB cumulative budget would refuse a full-file read of the 27.6 MB fixture. The successful query therefore demonstrates actual Parquet projection and row-group/predicate selectivity through FileVisor's transport boundary, not merely a mocked query result.
 
+
+### Full integration verification
+
+Run [47567123023](https://github.com/Kier73/FileVisor/actions/runs/47567123023) passed all four jobs:
+
+- Core: 50 tests discovered, 42 passed and 8 optional integration tests skipped.
+- Pinned ecosystem integration: 8 tests passed, including DuckDB Parquet, VL-I model ranges, E-CPU interpretation/memory, VL-64, and Structural-Vision.
+- Live HTTPS range smoke and range-vs-full benchmark: passed.
+- Chromium PDF.js browser navigation: passed.
+
+The Parquet test now asserts one exact FileVisor ObservationReceipt per remote range, as well as strong source revision and bounded transfer. The current result is the first working format-aware query path over the same remote source boundary used by the PDF and model integrations.
+
