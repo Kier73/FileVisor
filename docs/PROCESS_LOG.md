@@ -251,8 +251,8 @@ We did not weaken the CSP. Instead, the viewer now exposes render state through 
 ### Latest verification snapshot
 
 At the integration run triggered by commit 755419473f8f8ff602c159e6256fd770bfc64897:
-- core suite: 46 tests passed;
-- upstream integration suite: 4 tests passed;
+- core suite: 47 tests passed (five optional integration tests skipped when upstream checkouts are absent);
+- upstream integration suite: 5 tests passed (VL-64, Structural-Vision, two E-CPU DataGround tests, and inspect CLI);
 - live range smoke and range-vs-full benchmark: passed;
 - browser test: earlier CSP assertion failed as described; revised run pending.
 
@@ -270,5 +270,5 @@ Rather than weakening the gateway or allowing an unbounded GET, the viewer was c
 5. Verify exact Content-Range coordinates, total length, response body length, and revision ETag before calling onDataRange.
 6. Send If-Range only when the loopback ETag is strong; weak source validators remain checked by RemoteHTTPSource.
 
-This is a better product boundary: PDF.js receives an explicit range transport rather than controlling the network policy. The gateway never needs to serve a full-body fallback. The custom transport and browser rerun are in the current CI sequence.
+This is a better product boundary: PDF.js receives an explicit range transport rather than controlling the network policy. The gateway never needs to serve a full-body fallback. The custom transport and browser rerun are in the current CI sequence. The latest core and integration jobs pass; the browser job is still running.
 
