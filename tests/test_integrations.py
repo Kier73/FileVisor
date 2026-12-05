@@ -326,5 +326,54 @@ class VLIFileVisorRangeBridgeTests(unittest.TestCase):
         }, sort_keys=True))
 
 
+
+    def test_vli_host_budget_refuses_before_remote_acquisition(self):
+        import json
+        import socket
+        from filevisor.contracts import PolicyError
+        from filevisor.http_range import RemoteHTTPSource
+        from filevisor.integrations.vli import FileVisorVLIHost
+
+        model = "Qwen/Qwen3.8-27B"
+        revision = "37561816e66b5b9153b1b64c10968c18c1e6f4a0"
+        shard = "model-00001-of-00020.safetensors"
+        tensor_name = "model.language_model.layers.0.input_layernorm.weight"
+        index_raw = json.dumps({
+            "metadata": {"total_size": 4096},
+            "weight_map": {tensor_name: shard},
+        }, sort_keys=True, separators=(",", ":")).encode()
+
+        class NeverTransport:
+            def request(self, *args, **kwargs):
+                raise AssertionError("budget refusal must happen before network access")
+
+        resolver = lambda host, port, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))
+        ]
+        source = RemoteHTTPSource(
+            f"https://example.org/{revision}/{shard}",
+            allowed_hosts={"example.org"},
+            transport=NeverTransport(),
+            resolver=resolver,
+        )
+        host = FileVisorVLIHost(
+            model=model, revision=revision, index_raw=index_raw,
+            shard_sources={shard: source}, approved_hosts={"example.org"},
+            max_total_bytes=7, max_requests=1,
+        )
+        request = {
+            "model": model,
+            "revision": revision,
+            "index_ground_digest": host.index_ground_digest,
+            "shard": shard,
+            "byte_begin": 0,
+            "byte_end_exclusive": 8,
+            "purpose": "header",
+        }
+        with self.assertRaises(PolicyError):
+            host(request)
+        self.assertEqual(source.request_count, 0)
+        self.assertEqual(host.requests, 0)
+
 if __name__ == "__main__":
     unittest.main()
