@@ -12,6 +12,7 @@ import ipaddress
 import re
 import socket
 import ssl
+import uuid
 from urllib.parse import urlsplit
 
 from .contracts import (
@@ -102,6 +103,7 @@ class RemoteHTTPSource:
         self.transport = transport or UrllibTransport(resolver=self.resolver)
         self.allowed_hosts = frozenset(h.lower() for h in allowed_hosts)
         self._descriptor: SourceDescriptor | None = None
+        self._range_read_count = 0
         self.request_count = 0
         self.bytes_transferred = 0
         self._validate_target()
@@ -163,10 +165,15 @@ class RemoteHTTPSource:
         etag = response.headers.get("etag")
         last_modified = response.headers.get("last-modified")
         strong = bool(etag and not etag.startswith("W/"))
-        strength = "strong" if strong else ("weak" if etag or last_modified or size is not None else "unknown")
-        revision_id = digest("filevisor.revision.v1", {
+        strength = "strong" if strong else ("weak" if etag or last_modified else "unknown")
+        revision_payload = {
             "etag": etag, "last_modified": last_modified, "size": size,
-        })
+        }
+        if strength == "unknown":
+            # No validator exists: make this discovery identity session-local
+            # rather than implying that equal-sized future objects are one revision.
+            revision_payload["observation_nonce"] = uuid.uuid4().hex
+        revision_id = digest("filevisor.revision.v1", revision_payload)
         self._descriptor = SourceDescriptor(
             source_id=source_identity(self.url),
             locator=safe_source_locator(self.url),
@@ -185,12 +192,15 @@ class RemoteHTTPSource:
             raise ValueError("Range start must be a non-negative integer")
         if type(length) is not int or length < 1:
             raise ValueError("Range length must be a positive integer")
-        if length > self.budget.max_bytes:
-            raise PolicyError("Requested range exceeds byte budget")
+        if length > self.budget.max_bytes or length > self.budget.max_memory_bytes:
+            raise PolicyError("Requested range exceeds byte or memory budget")
         descriptor = self.describe()
-        pin = pin or RevisionPin.from_descriptor(descriptor)
-        if pin.source_id != descriptor.source_id or pin.revision_id != descriptor.revision_id:
-            raise SourceChangedError("Revision pin does not belong to this source descriptor")
+        expected_pin = RevisionPin.from_descriptor(descriptor)
+        pin = pin or expected_pin
+        if pin != expected_pin:
+            raise SourceChangedError("Revision pin does not exactly match the discovered source revision")
+        if pin.strength == "unknown" and self._range_read_count:
+            raise SourceChangedError("A source without revision validators permits only one range read per source session")
         if pin.size is not None and start >= pin.size:
             raise RangeNotSatisfiable("Requested offset is beyond end of source")
         end = start + length - 1
@@ -232,12 +242,22 @@ class RemoteHTTPSource:
         ):
             raise ProtocolError("Content-Length does not match range body")
         response_etag = response.headers.get("etag")
+        response_last_modified = response.headers.get("last-modified")
         if pin.strength == "strong" and response_etag != pin.etag:
             raise SourceChangedError("Range response ETag does not match pinned strong ETag")
-        return RangeObservation(
+        if pin.strength == "weak":
+            if pin.etag is not None and response_etag != pin.etag:
+                raise SourceChangedError("Range response ETag differs from weak ETag observed during discovery")
+            if pin.last_modified is not None and response_last_modified != pin.last_modified:
+                raise SourceChangedError("Range response Last-Modified differs from discovery metadata")
+        if pin.strength == "unknown" and (response_etag is not None or response_last_modified is not None):
+            raise SourceChangedError("Revision metadata appeared after an unversioned discovery")
+        observation = RangeObservation(
             source_id=descriptor.source_id,
             revision_id=descriptor.revision_id,
             start=actual_start, end=actual_end, total_length=total,
             data=response.body, bytes_transferred=len(response.body),
             scope=("complete-object" if actual_start == 0 and actual_end == total - 1 else "verified-range"),
         )
+        self._range_read_count += 1
+        return observation
