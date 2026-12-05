@@ -36,6 +36,7 @@ def observe_range(source, start: int, length: int) -> Iterator[ObservationEvent]
         result_digest=hashlib.sha256(observation.data).hexdigest(),
         epistemic_status="exact",
         evidence_scope=observation.scope,
+        revision_strength=descriptor.revision_strength,
         resources={
             "bytes_read": observation.bytes_transferred,
             "requests": source.request_count,
