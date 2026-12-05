@@ -177,3 +177,23 @@ Include adversarial servers that ignore Range, change ETags between reads, retur
 - Claiming zero transfer: the system transfers only the evidence and results required by its chosen execution path.
 
 The first success is modest but powerful: a user asks a question about a large remote file, receives a verified useful answer, and the full file never needs to become a local artifact.
+
+
+## Current implementation mapping
+
+The first runtime slice is implemented as follows:
+
+| Contract | Implementation |
+|---|---|
+| Source identity and revision | src/filevisor/contracts.py |
+| Bounded HTTPS acquisition | src/filevisor/http_range.py |
+| Progressive observer events | src/filevisor/observer.py |
+| Consumer CLI | src/filevisor/cli.py |
+| VL-64 byte-fabric bridge | src/filevisor/integrations/vl64.py |
+| Structural-Vision canonical-contract bridge | src/filevisor/integrations/structural_vision.py |
+| Core and integration tests | tests/test_core.py, tests/test_integrations.py |
+
+The bridge tests check the actual pinned upstream implementations rather than a copied contract. Current CI pins Structural-Vision commit f46aa6ce1d17ea81d80d689d2b57f06b4b10d05c and VL-64 commit e3242bcf5cb51bd54b3b195f4b2148128169380d. This pin is deliberate: integration behavior must not silently drift when an upstream main branch changes.
+
+The initial runtime is stateless. It has no format parser, cache, browser renderer, local API server, or source-side query planner yet. These are planned capabilities, not current claims.
+
