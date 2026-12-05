@@ -164,6 +164,7 @@ The first executable slice now exists under src/filevisor/:
 - strict 206 / Content-Range validation and refusal of redirects or ignored Range requests;
 - progressive plan, evidence, result and receipt events;
 - JSONL CLI with describe, read, and bounded inspect commands;
+- authenticated loopback NDJSON Observation API for application-to-FileVisor streaming;
 - tokenized loopback PDF.js range viewer with a custom explicit Range transport;
 - optional bridges tested against pinned VL-I, VL-64, Structural-Vision, and E-CPU source revisions;
 - an optional E-CPU candidate-lens adapter, with caller-controlled retention of only selected observed windows through its page-backed object store;
@@ -172,5 +173,5 @@ The first executable slice now exists under src/filevisor/:
 
 The current CI has separate core, pinned cross-repository, live HTTPS range-smoke, range-vs-full benchmark, and real-browser PDF.js jobs. The Chromium PDF test rendered pages 1 and 2 of a 674,629-byte pinned PDF using nine explicit range GETs (609,093 response-body bytes; no full-body GET). This is a fixture-specific result, not a general performance guarantee. The DuckDB/fsspec Parquet adapter has passed a synthetic multi-row-group query test, transferring 196,671 of 27,614,019 bytes (99.288% reduction); pinned public Parquet fixtures and broader query shapes remain next. Safetensors tensor navigation, adaptive observation, generated executable actions, and general memory/re-entry remain later phases; explicit E-CPU observation-window retention is the current memory bridge.
 
-See the [implementation plan](docs/IMPLEMENTATION_PLAN.md), [process log](docs/PROCESS_LOG.md), [benchmark notes](docs/BENCHMARKS.md), [local PDF viewer](docs/LOCAL_VIEWER.md), [candidate interpretation](docs/CLASSIFIER.md), [hosted-model range bridge](docs/MODEL_RANGE_BRIDGE.md), [Parquet query integration](docs/PARQUET_QUERY.md), and [security model](docs/SECURITY.md) for the exact state and limitations.
+See the [implementation plan](docs/IMPLEMENTATION_PLAN.md), [process log](docs/PROCESS_LOG.md), [benchmark notes](docs/BENCHMARKS.md), [local PDF viewer](docs/LOCAL_VIEWER.md), [candidate interpretation](docs/CLASSIFIER.md), [hosted-model range bridge](docs/MODEL_RANGE_BRIDGE.md), [Parquet query integration](docs/PARQUET_QUERY.md), [local Observation API](docs/API.md), and [security model](docs/SECURITY.md) for the exact state and limitations.
 
