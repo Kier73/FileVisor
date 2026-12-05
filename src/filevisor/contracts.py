@@ -154,6 +154,11 @@ class RangeObservation:
             raise ValueError("Observation digest mismatch")
         if self.bytes_transferred != len(self.data):
             raise ValueError("Transferred byte count must match accepted range bytes")
+        if self.scope not in ("verified-range", "complete-object"):
+            raise ValueError("Invalid observation scope")
+        covers_object = self.start == 0 and self.end == self.total_length - 1
+        if (self.scope == "complete-object") != covers_object:
+            raise ValueError("Observation scope contradicts its byte coverage")
         object.__setattr__(self, "content_digest", actual)
 
     def to_dict(self) -> dict[str, Any]:
