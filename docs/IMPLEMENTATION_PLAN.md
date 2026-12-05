@@ -54,8 +54,8 @@ The first implementation is deliberately narrower than the long-term vision: a s
 **Build**
 - HTTPS-only source admission.
 - Explicit hostname allowlist; reject credentials, fragments, unsupported ports, unsafe host resolution, and unapproved redirects.
-- Bounded HEAD metadata discovery.
-- GET with Range: bytes=start-end.
+- Range-first GET with Range: bytes=start-end; derive object length and revision metadata from a validated 206 Content-Range/ETag response without paying an extra HEAD round trip.
+- Explicit HEAD remains available for metadata-only requests and is never required before the first bounded read.
 - Accept-Encoding: identity so byte coordinates refer to the selected representation.
 - Strong ETag pinning and If-Match on later reads.
 - Strict validation of status, Content-Range, total length, response body length, Content-Length, Content-Encoding, and revision validator.
@@ -69,7 +69,7 @@ The first implementation is deliberately narrower than the long-term vision: a s
 - No test requires a live external host.
 
 **Security note**
-The first implementation must not claim that DNS pre-resolution alone defeats rebinding. Production-grade transport must pin the resolved address used for the socket while retaining TLS hostname verification, or delegate to a transport that guarantees this. Until then, host allowlisting and public-address filtering are defense in depth, not a complete SSRF proof.
+The implementation now resolves the allowlisted host, rejects non-public addresses, pins the selected IP at the socket connection, and retains the original hostname for TLS SNI and certificate verification. Redirects are refused. This closes the DNS-rebinding gap in the current HTTP transport, but the complete local-server threat model and dependency/runtime hardening still require independent security review.
 
 ### Phase 3 — Observer loop and progressive stream
 
@@ -90,21 +90,27 @@ The first implementation must not claim that DNS pre-resolution alone defeats re
 ### Phase 4 — First consumer surface
 
 **Build**
-- filevisor describe URL --allow-host HOST
-- filevisor read URL --offset N --length N --allow-host HOST
-- JSONL events for scripts and agents; a human-readable summary for terminal use.
-- Localhost API/MCP is considered only after the library interface and security boundary are stable.
+- filevisor describe URL --allow-host HOST.
+- filevisor read URL --offset N --length N --allow-host HOST.
+- filevisor inspect URL --offset N --length N --allow-host HOST, with optional explicit E-CPU lens selection; candidate survey does not select meaning.
+- filevisor serve-pdf URL --allow-host HOST, exposing one pre-admitted source through a tokenized, read-only 127.0.0.1 range gateway.
+- JSONL events and receipts for scripts/agents; browser PDF.js consumer surface for page navigation.
+- The PDF.js viewer uses PDFDataRangeTransport so every document request is an explicit range; no full-body fallback is admitted.
+- A generic MCP server and multi-source local API remain deferred until the current single-source boundary is stable.
 
 **Acceptance**
 - A user can inspect metadata and read a bounded remote interval from a permitted host.
-- CLI never silently writes a complete remote file to disk.
+- A user can survey candidate interpretations of one bounded window and explicitly request a typed lens.
+- A user can navigate a remote PDF through a loopback-only browser viewer.
+- CLI and viewer never silently write a complete remote file to disk.
 - Credentials are supplied by a later explicit credential provider, never inherited from ambient browser cookies.
+- The browser gateway refuses unversioned sources for multi-range sessions and enforces Host/Origin, range, request, memory, and cumulative-byte policies.
 
 ### Phase 5 — Format-aware navigation
 
 Implement adapters as independently testable capabilities, ordered by consumer value and bounded-read behavior:
 
-1. **PDF:** integrate PDF.js in a browser-facing layer or use a suitable local PDF reader; preserve range behavior and expose page/region locators. Do not reimplement PDF parsing.
+1. **PDF:** first PDF.js loopback viewer is implemented with a custom PDFDataRangeTransport and pinned API/worker. Complete real-browser page-navigation and package-local worker validation; expose page/region locators. Do not reimplement PDF parsing.
 2. **Parquet:** use DuckDB HTTPFS / DuckDB-Wasm for metadata, projection, row-group and predicate pushdown. Measure actual range traffic; do not build a second query engine.
 3. **Safetensors:** parse the 8-byte header-length prefix, bounded JSON header, and tensor offset table; acquire only requested tensor slices. Reuse VL-I/VL-64 model-address work.
 4. **JSON:** bounded structural navigation. Do not claim arbitrary JSON paths can be read by byte range without an index or layout map.
@@ -137,8 +143,10 @@ Each adapter must declare:
 - Keep model-family mathematical interpretation out of the generic byte transport.
 
 **In-Formation-Space / E-CPU**
-- Use their implementation-first documentation and evidence-led handoff practices.
-- Defer remote workers, durable execution, and distributed memory until the local observer contract is stable.
+- Reuse E-CPU DataGround candidate lenses over bounded FileVisor observation windows; preserve remote source/revision/range provenance in the wrapper.
+- If a caller supplies E-CPU ComputationalObjectStore, retain only the selected observation window as a content-addressed object. Never imply that the unobserved source remainder is retained.
+- Use existing StructuralMemoryPageBacking only through an explicit caller-supplied store; no default persistent memory.
+- Defer remote workers, durable execution authority, and distributed memory until the local observer contract is stable.
 
 **Acceptance**
 - Round-trip fixtures prove that identities, scopes, and resource dimensions survive each bridge.
@@ -156,6 +164,7 @@ Each adapter must declare:
 **Acceptance**
 - Stateless mode leaves no persistent source bytes.
 - Cache reuse never crosses a source revision boundary without proof.
+- Current partial implementation: the optional E-CPU bridge can retain one explicitly selected observation window; a general cache/index/re-entry manager remains unimplemented.
 - Every retained artifact has source/revision/scope/digest dependencies.
 - A new session can reconstruct only what the retained evidence justifies.
 
