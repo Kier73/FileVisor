@@ -471,6 +471,7 @@ class DuckDBFileVisorTests(unittest.TestCase):
         self.assertEqual(source.cached_descriptor.revision_strength, "strong")
         self.assertEqual(source.request_count, transport.calls)
         self.assertGreater(len(filesystem.observations), 0)
+        self.assertEqual(filesystem.modified("fixture.parquet").timestamp(), 0)
         provenance = filesystem.to_dict()
         self.assertEqual(provenance["sources"][0]["revision_strength"], "strong")
         self.assertTrue(all(item["epistemic_status"] == "exact" for item in provenance["observations"]))
