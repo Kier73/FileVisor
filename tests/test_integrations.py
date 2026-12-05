@@ -116,6 +116,8 @@ class ECPUDataGroundBridgeTests(unittest.TestCase):
         self.assertIsNone(survey["interpretation_selected"])
         self.assertEqual(survey["source"]["window_source_start"], 128)
         self.assertEqual(survey["source"]["source_observation_scope"], "verified-range")
+        self.assertEqual(survey["source"]["source_locator"], "https://example.org/large.json")
+        self.assertNotIn("fixture-secret", str(survey))
         claim = adapter.interpret("json")
         self.assertTrue(adapter.verify_interpretation(claim))
         self.assertEqual(claim.structure["domain"], "finite-string-map")
@@ -127,7 +129,7 @@ class ECPUDataGroundBridgeTests(unittest.TestCase):
         self.assertFalse(ui["authority"]["granted"])
         self.assertEqual(ui["source"]["range"]["start"], observation.start)
         self.assertEqual(ui["source"]["locator"], "https://example.org/large.json")
-        self.assertTrue(ui["source"]["locator_sha256"])
+        self.assertEqual(ui["source"]["locator_sha256"], adapter.provenance["source_locator_sha256"])
         self.assertNotIn("fixture-secret", str(ui))
         from dataclasses import replace
         tampered = replace(claim, structure={"domain": "forged"})
