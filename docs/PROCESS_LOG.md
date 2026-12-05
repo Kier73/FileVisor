@@ -539,3 +539,42 @@ The next CI run ([47567639002](https://github.com/Kier73/FileVisor/actions/runs/
 
 The browser job subsequently passed. Run [47567639002](https://github.com/Kier73/FileVisor/actions/runs/47567639002) is fully green across all four jobs: 51 core tests (43 passed, 8 optional skips), 8 pinned ecosystem integration tests, live HTTPS range smoke/benchmark, and real Chromium PDF.js navigation. This run includes URL credential/query redaction and the source-descriptor repr protection.
 
+
+## 2026-12-05 — Session 011: the local pipe becomes a service
+
+### Implemented
+
+Added src/filevisor/api.py and filevisor serve.
+
+The loopback-only Observation API accepts an authenticated POST /v1/observe with:
+- a remote URL;
+- a byte offset and bounded length;
+- a descriptive intention;
+- an explicit stateless memory mode.
+
+It streams four NDJSON event types:
+1. plan — source identity, redacted locator, intention, range, budgets;
+2. evidence — pinned source revision and exact observation;
+3. result — base64-encoded bytes for the observed interval;
+4. receipt — verifiable ObservationReceipt.
+
+The service has no persistent source registry or disk cache. The RemoteHTTPSource is constructed per request and released after the response. It binds only to a loopback IP, uses a generated bearer token, checks Host and rejects Origin, emits no CORS headers, limits request bodies and concurrent requests, and inherits the existing host allowlist, IP pinning, revision, and resource-budget rules. Error events do not echo exception strings or signed URLs.
+
+Added docs/API.md with curl usage and the protocol/security boundary.
+
+### Tests
+
+Added tests/test_api.py covering:
+- exact NDJSON event order and streamed payload;
+- receipt reconstruction and verification;
+- signed URL query redaction;
+- bearer-token rejection;
+- Origin rejection;
+- refusal of unsupported persistent memory;
+- health endpoint and non-loopback binding refusal.
+
+The first API test run passed with the full core suite. Run 47567884039 reports 54 tests discovered, 46 passed and 8 optional skips; all eight pinned ecosystem integration tests and live HTTPS range smoke passed. Chromium PDF browser verification was still running at the time of this entry.
+
+### Why this matters
+
+FileVisor now has a general application-facing pipe, not only a CLI or PDF-specific gateway. A local program can express an exact observation request and consume a progressive, evidence-bearing stream without importing FileVisor's Python package. A future MCP adapter can call this stable local service rather than duplicating transport policy.
