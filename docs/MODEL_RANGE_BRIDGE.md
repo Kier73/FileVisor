@@ -53,6 +53,8 @@ Each registered shard URL must:
 
 The adapter deliberately refuses redirects. A caller must register a direct endpoint already admitted under its own host policy. It does not silently follow a CDN redirect or reuse ambient credentials.
 
+The adapter also enforces aggregate defaults of 16 MiB of accepted source bytes and 4,096 source requests across its registered shard set. Each RemoteHTTPSource retains its own per-source range, request, memory, timeout, and cumulative-byte ceilings. Both layers can be tightened by the caller.
+
 ## Composition
 
 The integration test demonstrates the complete composition against a deterministic synthetic Safetensors shard:
