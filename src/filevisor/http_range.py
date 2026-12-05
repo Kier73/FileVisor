@@ -101,10 +101,12 @@ class RemoteHTTPSource:
             method, self.url, headers, self.budget.timeout_seconds, max_body,
         )
         self.bytes_transferred += len(response.body)
-        if len(response.body) > max_body:
-            raise PolicyError("Response exceeded byte budget")
         if 300 <= response.status < 400:
             raise PolicyError("Redirect refused; authorize and resolve each hop explicitly")
+        if method == "GET" and "Range" in headers and response.status == 200:
+            raise RangeNotSupported("Server ignored Range and returned HTTP 200; full-object fallback is disabled")
+        if len(response.body) > max_body:
+            raise PolicyError("Response exceeded byte budget")
         return response
 
     def describe(self) -> SourceDescriptor:
@@ -170,8 +172,6 @@ class RemoteHTTPSource:
             raise SourceChangedError("Source revision changed after it was pinned")
         if response.status == 416:
             raise RangeNotSatisfiable("Remote source rejected the requested range")
-        if response.status == 200:
-            raise RangeNotSupported("Server ignored Range and returned HTTP 200; full-object fallback is disabled")
         if response.status != 206:
             raise ProtocolError(f"Range request returned HTTP {response.status}")
         if response.headers.get("content-encoding", "identity").lower() != "identity":
