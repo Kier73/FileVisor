@@ -86,11 +86,12 @@ A source that exposes a higher-level query or streaming interface should be used
 
 Prioritize formats where useful results can be produced from bounded observations:
 
-1. Parquet: metadata, column projection, row-group pruning, predicate pushdown.
-2. Safetensors: headers, tensor coordinates, and bounded tensor windows.
-3. JSON: bounded structural inspection and explicitly scoped field extraction.
-4. HTML: page structure, links, metadata, and targeted regions.
-5. Plain text and line-oriented formats: progressive decoding and bounded search.
+1. PDF: page-oriented viewing and extraction using a range-aware reader such as PDF.js; document layout can still force broad reads.
+2. Parquet: metadata, column projection, row-group pruning, predicate pushdown.
+3. Safetensors: headers, tensor coordinates, and bounded tensor windows.
+4. JSON: bounded structural inspection and explicitly scoped field extraction.
+5. HTML: page structure, links, metadata, and targeted regions.
+6. Plain text and line-oriented formats: progressive decoding and bounded search.
 
 CSV and monolithic compressed formats need special treatment: they may require sequential reads or an index before efficient random access is possible.
 
