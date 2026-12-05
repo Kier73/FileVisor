@@ -18,37 +18,7 @@ from .contracts import (
 )
 
 
-_VIEWER_HTML = r"""<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FileVisor — Remote PDF</title>
-<style>
-:root { color-scheme: light dark; font: 15px system-ui, sans-serif; }
-body { margin: 0; background: Canvas; color: CanvasText; }
-header { display:flex; gap:.75rem; align-items:center; flex-wrap:wrap; padding: .8rem 1rem; border-bottom:1px solid #8886; }
-header strong { margin-right:auto; }
-button,input { font:inherit; padding:.35rem .6rem; }
-main { display:grid; place-items:start center; padding:1rem; min-height:80vh; }
-canvas { max-width:100%; height:auto; box-shadow:0 2px 18px #0003; background:white; }
-#status { color:GrayText; font-size:.85rem; }
-footer { padding: .75rem 1rem; color:GrayText; font-size:.8rem; }
-</style>
-</head>
-<body>
-<header>
-  <strong>FileVisor · Remote PDF</strong>
-  <button id="prev" disabled>Previous</button>
-  <label>Page <input id="page" type="number" min="1" value="1" style="width:4.5rem"></label>
-  <span id="pages">/ …</span>
-  <button id="next" disabled>Next</button>
-  <span id="status">Connecting to remote source…</span>
-</header>
-<main><canvas id="pdf"></canvas></main>
-<footer>The original document remains hosted remotely. FileVisor requests verified byte ranges as needed; it does not create a local copy.</footer>
-<script type="module">
-const status = document.getElementById("status");
+_VIEWER_JS = r"""const status = document.getElementById("status");
 const pageInput = document.getElementById("page");
 const pagesLabel = document.getElementById("pages");
 const previous = document.getElementById("prev");
@@ -113,7 +83,38 @@ try {
 previous.addEventListener("click", () => renderPage(Number(pageInput.value) - 1));
 next.addEventListener("click", () => renderPage(Number(pageInput.value) + 1));
 pageInput.addEventListener("change", () => renderPage(Number(pageInput.value)));
-</script>
+""";
+
+_VIEWER_HTML = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FileVisor — Remote PDF</title>
+<style>
+:root { color-scheme: light dark; font: 15px system-ui, sans-serif; }
+body { margin: 0; background: Canvas; color: CanvasText; }
+header { display:flex; gap:.75rem; align-items:center; flex-wrap:wrap; padding: .8rem 1rem; border-bottom:1px solid #8886; }
+header strong { margin-right:auto; }
+button,input { font:inherit; padding:.35rem .6rem; }
+main { display:grid; place-items:start center; padding:1rem; min-height:80vh; }
+canvas { max-width:100%; height:auto; box-shadow:0 2px 18px #0003; background:white; }
+#status { color:GrayText; font-size:.85rem; }
+footer { padding: .75rem 1rem; color:GrayText; font-size:.8rem; }
+</style>
+</head>
+<body>
+<header>
+  <strong>FileVisor · Remote PDF</strong>
+  <button id="prev" disabled>Previous</button>
+  <label>Page <input id="page" type="number" min="1" value="1" style="width:4.5rem"></label>
+  <span id="pages">/ …</span>
+  <button id="next" disabled>Next</button>
+  <span id="status">Connecting to remote source…</span>
+</header>
+<main><canvas id="pdf"></canvas></main>
+<footer>The original document remains hosted remotely. FileVisor requests verified byte ranges as needed; it does not create a local copy.</footer>
+<script type="module" src="./viewer.js"></script>
 </body>
 </html>
 """
