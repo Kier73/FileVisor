@@ -534,3 +534,8 @@ The next CI run ([47567639002](https://github.com/Kier73/FileVisor/actions/runs/
 - Live HTTPS range smoke: passed.
 - Chromium PDF navigation: still running at the time of this entry.
 
+
+### Full redaction-and-adapter CI result
+
+The browser job subsequently passed. Run [47567639002](https://github.com/Kier73/FileVisor/actions/runs/47567639002) is fully green across all four jobs: 51 core tests (43 passed, 8 optional skips), 8 pinned ecosystem integration tests, live HTTPS range smoke/benchmark, and real Chromium PDF.js navigation. This run includes URL credential/query redaction and the source-descriptor repr protection.
+
