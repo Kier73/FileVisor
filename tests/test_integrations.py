@@ -73,7 +73,7 @@ class ECPUDataGroundBridgeTests(unittest.TestCase):
         data = b'{"count":3,"ratio":1.25}'
         descriptor = SourceDescriptor(
             source_id="c" * 64,
-            locator="https://example.org/large.json",
+            locator="https://example.org/large.json?token=fixture-secret",
             size=4096,
             media_type="application/json",
             etag='"json-v1"',
@@ -126,6 +126,9 @@ class ECPUDataGroundBridgeTests(unittest.TestCase):
         self.assertEqual(ui["operations"], [])
         self.assertFalse(ui["authority"]["granted"])
         self.assertEqual(ui["source"]["range"]["start"], observation.start)
+        self.assertEqual(ui["source"]["locator"], "https://example.org/large.json")
+        self.assertTrue(ui["source"]["locator_sha256"])
+        self.assertNotIn("fixture-secret", json.dumps(ui))
         from dataclasses import replace
         tampered = replace(claim, structure={"domain": "forged"})
         with self.assertRaises(ValueError):
