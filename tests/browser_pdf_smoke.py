@@ -38,6 +38,8 @@ def main():
             page = browser.new_page()
             resource_url = server.viewer_url + "document.pdf"
 
+            page.on("console", lambda message: print("BROWSER CONSOLE:", message.type, message.text))
+            page.on("pageerror", lambda error: print("BROWSER PAGE ERROR:", error))
             page.on("request", lambda request: browser_requests.append({
                 "method": request.method,
                 "range": request.headers.get("range"),
@@ -50,18 +52,22 @@ def main():
 
             page.goto(server.viewer_url, wait_until="domcontentloaded", timeout=60_000)
             page.wait_for_selector(
-                "#status[data-state='rendered']",
+                "#status[data-state='rendered'], #status[data-state='error']",
                 timeout=90_000,
             )
             first_status = page.locator("#status").inner_text()
+            if page.locator("#status").get_attribute("data-state") != "rendered":
+                raise RuntimeError("PDF.js viewer failed: " + first_status)
             total_pages = int(page.locator("#pages").inner_text().split("/")[-1])
 
             if total_pages > 1:
                 page.locator("#next").click()
                 page.wait_for_selector(
-                    "#status[data-page='2'][data-state='rendered']",
+                    "#status[data-page='2'][data-state='rendered'], #status[data-state='error']",
                     timeout=60_000,
                 )
+                if page.locator("#status").get_attribute("data-state") != "rendered":
+                    raise RuntimeError("PDF.js page navigation failed: " + page.locator("#status").inner_text())
 
             descriptor = source.describe()
             time.sleep(0.25)
