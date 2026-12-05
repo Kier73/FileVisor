@@ -110,7 +110,7 @@ The implementation now resolves the allowlisted host, rejects non-public address
 
 Implement adapters as independently testable capabilities, ordered by consumer value and bounded-read behavior:
 
-1. **PDF:** first PDF.js loopback viewer is implemented with a custom PDFDataRangeTransport and pinned API/worker. Complete real-browser page-navigation and package-local worker validation; expose page/region locators. Do not reimplement PDF parsing.
+1. **PDF:** first PDF.js loopback viewer is implemented with a custom PDFDataRangeTransport and pinned API/worker. Real Chromium page-1/page-2 navigation now passes. Next bundle the API/worker locally, add a second PDF layout fixture, and expose page/region locators. Do not reimplement PDF parsing.
 2. **Parquet:** use DuckDB HTTPFS / DuckDB-Wasm for metadata, projection, row-group and predicate pushdown. Measure actual range traffic; do not build a second query engine.
 3. **Safetensors:** parse the 8-byte header-length prefix, bounded JSON header, and tensor offset table; acquire only requested tensor slices. Reuse VL-I/VL-64 model-address work.
 4. **JSON:** bounded structural navigation. Do not claim arbitrary JSON paths can be read by byte range without an index or layout map.
@@ -206,11 +206,11 @@ Each adapter must declare:
 2. Phase 1 — implemented: immutable source, revision, range, resource-budget, event, and receipt contracts; deterministic identity and receipt tests.
 3. Phase 2 — implemented and live-smoke-tested: HTTPS admission, explicit host allowlisting, public-address filtering, socket-level IP pinning with TLS hostname verification, redirect refusal, strict range validation, strong ETag consistency, weak-validator checks, cumulative byte/request/memory/time ceilings, and refusal of multi-range use when no revision validator exists.
 4. Phase 3 — implemented and tested: range-first bootstrap, progressive plan/evidence/result/receipt event stream, receipt self-verification, and exact distinction between verified subrange and complete-object observation.
-5. Phase 4 — implemented prototype: JSONL CLI (describe/read/inspect), tokenized read-only loopback PDF gateway, and PDF.js custom PDFDataRangeTransport. The viewer requests an explicit initial 64 KiB range and translates subsequent PDF.js ranges through the same FileVisor provider.
+5. Phase 4 — implemented prototype: JSONL CLI (describe/read/inspect), tokenized read-only loopback PDF gateway, and PDF.js custom PDFDataRangeTransport. The viewer requests an explicit initial 64 KiB range and translates subsequent PDF.js ranges through the same FileVisor provider. Real Chromium navigation through page 2 passes without any full-body GET.
 6. Phase 6 — ecosystem bridges implemented: VL-64 Generic Byte Fabric capture/Ground; Structural-Vision canonical source/intention/receipt; E-CPU DataGround candidate lenses and optional page-backed retention of selected observation windows. CI pins all three upstream repositories. VL-I remains a documented future model-family adapter.
 7. Benchmark milestone — complete for one immutable public fixture: 64/8,920 response-body bytes, 99.2825% reduction, one request versus one request, identical prefix digest. A prior two-request design measured worse latency; range-first removed the extra round trip. See docs/BENCHMARKS.md.
-8. Core verification — 47 core tests passed with five optional cross-repository tests skipped when their checkouts are absent. The separate pinned integration suite passes five tests (VL-64, Structural-Vision, two E-CPU DataGround tests, and inspect CLI). Live HTTPS smoke and range benchmark pass. Browser-level PDF.js test is in progress after replacing the default unbounded URL transport with explicit PDFDataRangeTransport.
-9. Next: finish real-browser page-navigation verification and measure remote bytes against the pinned PDF fixture. Then package PDF.js and its worker locally, add a Parquet/DuckDB query benchmark, and evaluate Safetensors tensor windows.
+8. Core verification — 47 core tests passed with five optional cross-repository tests skipped when their checkouts are absent. The separate pinned integration suite passes five tests (VL-64, Structural-Vision, two E-CPU DataGround tests, and inspect CLI). Live HTTPS smoke and range benchmark pass. Real Chromium PDF.js page-1/page-2 navigation passes with nine explicit range GETs, all 206, transferring 609,093 of 674,629 bytes for the pinned fixture. See docs/BENCHMARKS.md and docs/PROCESS_LOG.md.
+9. Next: bundle PDF.js and its worker locally, test a second PDF layout, add a Parquet/DuckDB query benchmark, and evaluate Safetensors tensor windows.
 
 ## Decision register
 
