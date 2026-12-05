@@ -125,7 +125,11 @@ class LocalPDFRangeServer(ThreadingHTTPServer):
         if host != "127.0.0.1":
             raise PolicyError("The local viewer gateway must bind to 127.0.0.1")
         self.source = source
-        self.source_size = source.cached_descriptor.size if source.cached_descriptor else None
+        self.source_size = (
+            source.cached_descriptor.size
+            if source.cached_descriptor and source.cached_descriptor.size is not None
+            else source.observed_size
+        )
         self.token = secrets.token_urlsafe(24)
         super().__init__((host, port), _RequestHandler)
         self.viewer_url = f"http://127.0.0.1:{self.server_address[1]}/{self.token}/"
