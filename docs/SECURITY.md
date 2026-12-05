@@ -43,6 +43,22 @@ A range is not the complete source unless it covers byte zero through the final 
 
 The receipt digest provides content integrity, not a digital signature, trusted timestamp, server authenticity beyond TLS, or proof that a remote provider computed an answer correctly.
 
+
+## Local PDF gateway
+
+The optional browser viewer is a separate read-only loopback service:
+
+- It binds only to 127.0.0.1; non-loopback binding is refused.
+- It exposes one source already admitted by the CLI, under a random per-process URL token. HTTP requests cannot register or change the remote URL.
+- It validates Host and any supplied Origin against the exact loopback host/port.
+- It does not enable CORS and returns same-origin resource policy, no-store, nosniff, no-referrer, and a restrictive CSP.
+- It refuses sources with unknown revision strength because a multi-range viewer cannot safely assemble one document snapshot from unversioned reads.
+- It requires explicit single byte ranges and does not support full-body GET or multi-range requests.
+- It has cumulative response-body byte and request ceilings.
+- It is a local capability, not an authenticated multi-user service. Never bind it to a LAN interface or expose the tokenized URL to untrusted users.
+
+The prototype loads PDF.js 4.10.38 and its matching worker from cdnjs. The PDF bytes are requested from the local FileVisor endpoint; they are not sent to the CDN. A packaged release should bundle the library and worker locally to remove this CDN dependency.
+
 ## Remaining risks and work
 
 - **Credential support is not implemented.** Do not place long-lived secrets in URLs; query strings are omitted from displayed locators but remain in the in-memory request URL and may appear in external server logs.
