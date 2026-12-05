@@ -25,6 +25,16 @@ def main(argv=None) -> int:
     read.add_argument("--offset", type=int, required=True)
     read.add_argument("--length", type=int, required=True)
     read.add_argument("--allow-host", action="append", required=True)
+    serve = commands.add_parser("serve", help="host the authenticated loopback NDJSON observation API")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument("--allow-host", action="append", required=True)
+    serve.add_argument("--max-bytes", type=int, default=1_048_576)
+    serve.add_argument("--max-total-bytes", type=int, default=16 * 1024 * 1024)
+    serve.add_argument("--max-requests", type=int, default=8)
+    serve.add_argument("--max-memory-bytes", type=int, default=2 * 1024 * 1024)
+    serve.add_argument("--max-concurrent", type=int, default=4)
+    serve.add_argument("--timeout", type=float, default=10.0)
     serve_pdf = commands.add_parser("serve-pdf", help="open a remote PDF through a loopback range viewer")
     serve_pdf.add_argument("url")
     serve_pdf.add_argument("--allow-host", action="append", required=True)
@@ -85,6 +95,38 @@ def main(argv=None) -> int:
                 "receipt": receipt.to_dict(),
                 "retention": "ephemeral-inline",
             })
+            return 0
+        if args.command == "serve":
+            from .api import create_observation_server
+            budget = ResourceBudget(
+                max_bytes=args.max_bytes,
+                max_total_bytes=args.max_total_bytes,
+                max_requests=args.max_requests,
+                max_memory_bytes=args.max_memory_bytes,
+                timeout_seconds=args.timeout,
+            )
+            server = create_observation_server(
+                host=args.host,
+                port=args.port,
+                allowed_hosts=set(args.allow_host),
+                budget=budget,
+                max_concurrent=args.max_concurrent,
+            )
+            _emit({
+                "kind": "api-server",
+                "url": server.base_url,
+                "token": server.token,
+                "authorization": "Bearer",
+                "binding": "loopback-only",
+                "allowed_hosts": sorted(server.allowed_hosts),
+                "retention": "stateless",
+            })
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+            finally:
+                server.server_close()
             return 0
         if args.command == "serve-pdf":
             from .server import LocalPDFRangeServer
