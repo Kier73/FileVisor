@@ -147,5 +147,43 @@ class ECPUDataGroundBridgeTests(unittest.TestCase):
         self.assertEqual(len(backing.pages), 1)
 
 
+
+    def test_inspect_cli_exposes_candidates_and_explicit_lens_receipt(self):
+        import io
+        import json
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+        from filevisor.cli import main
+
+        descriptor, observation = self.fixture()
+
+        class FakeSource:
+            bytes_transferred = len(observation.data)
+            request_count = 1
+            def read_range(self, start, length):
+                if start != observation.start or length != len(observation.data):
+                    raise AssertionError("CLI requested unexpected source coordinates")
+                return observation
+            def describe(self):
+                return descriptor
+
+        output = io.StringIO()
+        with patch("filevisor.cli.RemoteHTTPSource", return_value=FakeSource()):
+            with redirect_stdout(output):
+                result = main([
+                    "inspect", "https://example.org/large.json",
+                    "--allow-host", "example.org",
+                    "--offset", str(observation.start),
+                    "--length", str(len(observation.data)),
+                    "--lens", "json",
+                ])
+        payload = json.loads(output.getvalue())
+        self.assertEqual(result, 0)
+        self.assertEqual(payload["kind"], "candidate-interpretations")
+        self.assertEqual(payload["source"]["source_id"], descriptor.source_id)
+        self.assertTrue(payload["interpretation_verified"])
+        self.assertEqual(payload["interpretation_selected"]["lens"]["kind"], "json")
+        self.assertEqual(payload["receipt"]["revision_strength"], "strong")
+
 if __name__ == "__main__":
     unittest.main()
