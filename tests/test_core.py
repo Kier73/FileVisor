@@ -1,0 +1,206 @@
+import hashlib
+import unittest
+
+from filevisor.contracts import (
+    ObservationReceipt, PolicyError, ProtocolError, RangeNotSatisfiable,
+    RangeNotSupported, ResourceBudget, SourceChangedError,
+)
+from filevisor.http_range import HTTPResponse, RemoteHTTPSource
+from filevisor.observer import observe_range
+
+
+PUBLIC_DNS = lambda host, port, type: [(None, None, None, None, ("93.184.216.34", port))]
+
+
+class FakeTransport:
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.calls = []
+
+    def request(self, method, url, headers, timeout, max_body_bytes):
+        self.calls.append((method, url, dict(headers), timeout, max_body_bytes))
+        if not self.responses:
+            raise AssertionError("Unexpected HTTP request")
+        return self.responses.pop(0)
+
+
+def head(etag='"v1"', size="10", extra=None):
+    headers = {
+        "content-length": size,
+        "content-type": "application/octet-stream",
+        "accept-ranges": "bytes",
+        "etag": etag,
+    }
+    if extra:
+        headers.update(extra)
+    return HTTPResponse(200, headers, b"")
+
+
+def partial(data=b"cdef", start=2, total=10, etag='"v1"', extra=None):
+    end = start + len(data) - 1
+    headers = {
+        "content-range": f"bytes {start}-{end}/{total}",
+        "content-length": str(len(data)),
+        "content-type": "application/octet-stream",
+        "etag": etag,
+    }
+    if extra:
+        headers.update(extra)
+    return HTTPResponse(206, headers, data)
+
+
+def source(*responses, budget=None, url="https://example.org/data.bin", resolver=PUBLIC_DNS):
+    return RemoteHTTPSource(
+        url, allowed_hosts={"example.org"}, budget=budget,
+        transport=FakeTransport(*responses), resolver=resolver,
+    )
+
+
+class ContractTests(unittest.TestCase):
+    def test_resource_budget_rejects_unbounded_values(self):
+        with self.assertRaises(ValueError):
+            ResourceBudget(max_bytes=0)
+        with self.assertRaises(ValueError):
+            ResourceBudget(timeout_seconds=0)
+
+    def test_receipt_is_deterministic_and_detects_tampering(self):
+        first = ObservationReceipt.create(
+            source_id="a" * 64, revision_id="b" * 64,
+            locator={"start": 0, "end": 2},
+            result_digest=hashlib.sha256(b"abc").hexdigest(),
+            epistemic_status="exact", evidence_scope="verified-range",
+            resources={"bytes_read": 3, "requests": 2},
+        )
+        second = ObservationReceipt.create(
+            source_id="a" * 64, revision_id="b" * 64,
+            locator={"start": 0, "end": 2},
+            result_digest=hashlib.sha256(b"abc").hexdigest(),
+            epistemic_status="exact", evidence_scope="verified-range",
+            resources={"requests": 2, "bytes_read": 3},
+        )
+        self.assertEqual(first.receipt_digest, second.receipt_digest)
+        self.assertTrue(first.verify())
+        tampered = ObservationReceipt(
+            **{**first.__dict__, "result_digest": "c" * 64}
+        )
+        self.assertFalse(tampered.verify())
+
+
+class HTTPRangeTests(unittest.TestCase):
+    def test_valid_range_is_bound_to_strong_etag(self):
+        client = source(head(), partial())
+        descriptor = client.describe()
+        result = client.read_range(2, 4)
+        self.assertEqual(result.data, b"cdef")
+        self.assertEqual(result.start, 2)
+        self.assertEqual(result.end, 5)
+        self.assertEqual(result.total_length, 10)
+        self.assertEqual(result.content_digest, hashlib.sha256(b"cdef").hexdigest())
+        self.assertEqual(client.request_count, 2)
+        get_headers = client.transport.calls[1][2]
+        self.assertEqual(get_headers["Range"], "bytes=2-5")
+        self.assertEqual(get_headers["If-Match"], '"v1"')
+        self.assertEqual(descriptor.revision_strength, "strong")
+
+    def test_observer_emits_ordered_events_and_verifiable_receipt(self):
+        client = source(head(), partial())
+        events = list(observe_range(client, 2, 4))
+        self.assertEqual([event.kind for event in events],
+                         ["plan", "evidence", "result", "receipt"])
+        self.assertEqual(events[2].data, b"cdef")
+        self.assertEqual(events[2].payload["complete_object"], False)
+        receipt = ObservationReceipt(**events[3].payload)
+        self.assertTrue(receipt.verify())
+
+    def test_server_ignoring_range_is_refused(self):
+        client = source(head(), HTTPResponse(200, {"content-length": "10"}, b"0123456789"))
+        with self.assertRaises(RangeNotSupported):
+            client.read_range(2, 4)
+
+    def test_wrong_content_range_is_refused(self):
+        client = source(head(), partial(start=1))
+        with self.assertRaises(ProtocolError):
+            client.read_range(2, 4)
+
+    def test_truncated_body_is_refused(self):
+        client = source(head(), HTTPResponse(
+            206, {"content-range": "bytes 2-5/10", "content-length": "4", "etag": '"v1"'}, b"abc"
+        ))
+        with self.assertRaises(ProtocolError):
+            client.read_range(2, 4)
+
+    def test_changed_revision_is_refused(self):
+        client = source(head(), HTTPResponse(412, {}, b""))
+        with self.assertRaises(SourceChangedError):
+            client.read_range(2, 4)
+
+    def test_changed_etag_in_partial_response_is_refused(self):
+        client = source(head(), partial(etag='"v2"'))
+        with self.assertRaises(SourceChangedError):
+            client.read_range(2, 4)
+
+    def test_changed_total_length_is_refused(self):
+        client = source(head(), partial(total=11))
+        with self.assertRaises(SourceChangedError):
+            client.read_range(2, 4)
+
+    def test_redirect_is_refused(self):
+        client = source(head(), HTTPResponse(302, {"location": "https://other.example/data"}, b""))
+        with self.assertRaises(PolicyError):
+            client.read_range(2, 4)
+
+    def test_compressed_range_is_refused(self):
+        client = source(head(), partial(extra={"content-encoding": "gzip"}))
+        with self.assertRaises(ProtocolError):
+            client.read_range(2, 4)
+
+    def test_unsatisfiable_range_is_refused(self):
+        client = source(head(), HTTPResponse(416, {}, b""))
+        with self.assertRaises(RangeNotSatisfiable):
+            client.read_range(20, 4)
+
+    def test_weak_etag_is_not_used_as_if_match(self):
+        client = source(head(etag='W/"weak"'), partial(etag='W/"weak"'))
+        descriptor = client.describe()
+        client.read_range(2, 4)
+        self.assertEqual(descriptor.revision_strength, "weak")
+        self.assertNotIn("If-Match", client.transport.calls[1][2])
+
+    def test_request_budget_is_enforced(self):
+        client = source(head(), partial(), budget=ResourceBudget(max_requests=1))
+        client.describe()
+        with self.assertRaises(PolicyError):
+            client.read_range(2, 4)
+
+    def test_range_byte_budget_is_enforced(self):
+        client = source(head(), partial())
+        with self.assertRaises(PolicyError):
+            client.read_range(0, 1_048_577)
+
+    def test_host_allowlist_is_mandatory(self):
+        with self.assertRaises(PolicyError):
+            RemoteHTTPSource(
+                "https://example.org/data.bin", allowed_hosts=set(),
+                resolver=PUBLIC_DNS,
+            )
+
+    def test_nonpublic_dns_answer_is_refused(self):
+        resolver = lambda host, port, type: [
+            (None, None, None, None, ("127.0.0.1", port))
+        ]
+        with self.assertRaises(PolicyError):
+            RemoteHTTPSource(
+                "https://example.org/data.bin", allowed_hosts={"example.org"},
+                resolver=resolver,
+            )
+
+    def test_http_scheme_is_refused(self):
+        with self.assertRaises(PolicyError):
+            RemoteHTTPSource(
+                "http://example.org/data.bin", allowed_hosts={"example.org"},
+                resolver=PUBLIC_DNS,
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
