@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 from typing import Iterator
 
-from .contracts import ObservationEvent, ObservationReceipt, RevisionPin
+from .contracts import ObservationEvent, ObservationReceipt
 
 
 def observe_range(source, start: int, length: int) -> Iterator[ObservationEvent]:
@@ -18,7 +18,6 @@ def observe_range(source, start: int, length: int) -> Iterator[ObservationEvent]
     })
     observation = source.read_range(start, length)
     descriptor = source.describe()
-    pin = RevisionPin.from_descriptor(descriptor)
     evidence = observation.to_dict()
     evidence["source"] = descriptor.to_dict()
     yield ObservationEvent("evidence", evidence)
