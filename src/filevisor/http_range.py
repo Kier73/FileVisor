@@ -104,6 +104,7 @@ class RemoteHTTPSource:
         self.allowed_hosts = frozenset(h.lower() for h in allowed_hosts)
         self._descriptor: SourceDescriptor | None = None
         self._range_read_count = 0
+        self._observed_size: int | None = None
         self.request_count = 0
         self.bytes_transferred = 0
         self._validate_target()
@@ -153,6 +154,10 @@ class RemoteHTTPSource:
     @property
     def range_read_count(self) -> int:
         return self._range_read_count
+
+    @property
+    def observed_size(self) -> int | None:
+        return self._observed_size
 
     def _descriptor_from_metadata(
         self, *, size: int | None, headers: dict[str, str],
@@ -298,4 +303,5 @@ class RemoteHTTPSource:
             scope=("complete-object" if actual_start == 0 and actual_end == total - 1 else "verified-range"),
         )
         self._range_read_count += 1
+        self._observed_size = total
         return observation
