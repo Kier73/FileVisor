@@ -111,6 +111,7 @@ class HTTPRangeTests(unittest.TestCase):
         self.assertEqual(events[2].payload["complete_object"], False)
         receipt = ObservationReceipt(**events[3].payload)
         self.assertTrue(receipt.verify())
+        self.assertEqual(events[3].payload["revision_strength"], "strong")
 
     def test_server_ignoring_range_is_refused(self):
         client = source(head(), HTTPResponse(200, {"content-length": "10"}, b"0123456789"))
@@ -276,6 +277,55 @@ class HTTPRangeTests(unittest.TestCase):
     def test_missing_content_range_is_refused(self):
         client = source(head(), HTTPResponse(206, {"content-length": "4", "etag": '"v1"'}, b"cdef"))
         with self.assertRaises(ProtocolError):
+            client.read_range(2, 4)
+
+
+    def test_revision_pin_cannot_downgrade_a_strong_etag(self):
+        from filevisor.contracts import RevisionPin
+        client = source(head(), partial())
+        descriptor = client.describe()
+        forged = RevisionPin(
+            source_id=descriptor.source_id,
+            revision_id=descriptor.revision_id,
+            strength="weak",
+            etag=None,
+            size=descriptor.size,
+        )
+        with self.assertRaises(SourceChangedError):
+            client.read_range(2, 4, forged)
+
+    def test_memory_budget_is_enforced_independently_of_byte_budget(self):
+        client = source(
+            head(), partial(),
+            budget=ResourceBudget(max_bytes=1024, max_memory_bytes=2),
+        )
+        with self.assertRaises(PolicyError):
+            client.read_range(2, 4)
+
+    def test_unversioned_source_allows_only_one_range_per_session(self):
+        client = source(
+            head(etag=None),
+            partial(etag=None),
+            partial(etag=None),
+        )
+        descriptor = client.describe()
+        self.assertEqual(descriptor.revision_strength, "unknown")
+        client.read_range(2, 4)
+        with self.assertRaises(SourceChangedError):
+            client.read_range(2, 4)
+
+    def test_unversioned_discovery_identity_is_session_local(self):
+        first = source(head(etag=None)).describe()
+        second = source(head(etag=None)).describe()
+        self.assertEqual(first.revision_strength, "unknown")
+        self.assertNotEqual(first.revision_id, second.revision_id)
+
+    def test_weak_last_modified_change_is_refused(self):
+        client = source(
+            head(etag=None, extra={"last-modified": "Mon, 01 Dec 2025 00:00:00 GMT"}),
+            partial(etag=None, extra={"last-modified": "Tue, 02 Dec 2025 00:00:00 GMT"}),
+        )
+        with self.assertRaises(SourceChangedError):
             client.read_range(2, 4)
 
 if __name__ == "__main__":
