@@ -38,6 +38,7 @@ def observe_range(source, start: int, length: int) -> Iterator[ObservationEvent]
         revision_strength=descriptor.revision_strength,
         resources={
             "bytes_read": observation.bytes_transferred,
+            "bytes_transferred": source.bytes_transferred,
             "requests": source.request_count,
             "memory_peak_estimate": len(observation.data),
         },
