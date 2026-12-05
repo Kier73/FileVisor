@@ -135,15 +135,19 @@ class RemoteHTTPSource:
         if self.request_count >= self.budget.max_requests:
             raise PolicyError("Request budget exhausted")
         self.request_count += 1
+        remaining = self.budget.max_total_bytes - self.bytes_transferred
+        if method != "HEAD" and remaining < 1:
+            raise PolicyError("Cumulative source-byte budget exhausted")
+        effective_limit = 0 if method == "HEAD" else min(max_body, remaining)
         response = self.transport.request(
-            method, self.url, headers, self.budget.timeout_seconds, max_body,
+            method, self.url, headers, self.budget.timeout_seconds, effective_limit,
         )
         self.bytes_transferred += len(response.body)
         if 300 <= response.status < 400:
             raise PolicyError("Redirect refused; authorize and resolve each hop explicitly")
         if method == "GET" and "Range" in headers and response.status == 200:
             raise RangeNotSupported("Server ignored Range and returned HTTP 200; full-object fallback is disabled")
-        if len(response.body) > max_body:
+        if len(response.body) > effective_limit:
             raise PolicyError("Response exceeded byte budget")
         return response
 
@@ -215,7 +219,9 @@ class RemoteHTTPSource:
         if type(length) is not int or length < 1:
             raise ValueError("Range length must be a positive integer")
         if length > self.budget.max_bytes or length > self.budget.max_memory_bytes:
-            raise PolicyError("Requested range exceeds byte or memory budget")
+            raise PolicyError("Requested range exceeds per-range byte or memory budget")
+        if self.bytes_transferred + length > self.budget.max_total_bytes:
+            raise PolicyError("Requested range exceeds cumulative source-byte budget")
 
         # The common read path is range-first: the 206 response itself supplies
         # total length and revision metadata. This avoids an extra HEAD round trip.
