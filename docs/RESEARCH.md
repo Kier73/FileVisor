@@ -103,6 +103,28 @@ Structural-Vision has immutable source and representation identities, task-speci
 **Gap:** the remote range acquisition layer and its integration with the canonical provenance contracts.
 
 
+
+### VL-I pretrained range memory
+
+- [Pretrained range memory implementation](https://github.com/Kier73/VL-I/blob/main/src/vli/pretrained_range_memory.py)
+- [VL-I range-memory tests](https://github.com/Kier73/VL-I/blob/main/tests/test_pretrained_range_memory.py)
+- [VL-64 qualified shard navigator](https://github.com/Kier73/VL-64/blob/main/experiments/model_fabric/scaled_model_fabric.py)
+
+VL-I already composes the VL-64 QualifiedShardNavigator with E-CPU's content-addressed page memory. Its QualifiedPretrainedRangeMemory accepts an upstream callback that must return an exact, digest-qualified shard interval under an admitted model, revision, index digest, shard, and purpose. It can then retain the original observation and serve later requests as pinned local derivations, preserving the original witness chain.
+
+FileVisor now supplies that upstream callback through src/filevisor/integrations/vli.py. FileVisorVLIHost:
+- accepts only caller-registered direct HTTPS shard URLs;
+- requires the URL path to contain the pinned model revision and end in the shard admitted by the model index;
+- requires the origin hostname to be explicitly allowlisted;
+- acquires the exact requested interval through RemoteHTTPSource;
+- requires a strong ETag-backed FileVisor source revision;
+- records a FileVisor ObservationReceipt for each original shard range;
+- returns the qualified exact-range response expected by VL-I.
+
+The VL-I memory layer then retains only the ranges requested by the tensor navigator. A second identical tensor probe can be served from E-CPU's retained page memory without another remote source request.
+
+This is the first complete bridge across all three research repositories: FileVisor supplies the remote source, VL-64 supplies the goal-directed shard navigator and range contract, VL-I supplies pretrained-model interpretation and qualified memory orchestration, and E-CPU supplies retained page objects. FileVisor does not reimplement any of those model-specific semantics.
+
 ### E-CPU DataGround and computational object storage
 
 - [DataGround implementation](https://github.com/Kier73/E-CPU/blob/main/mailcpu/data_ground.py)
