@@ -64,6 +64,21 @@ This is explicit retention of evidence already acquired. It is not a mirror of t
 
 Without a supplied store, the adapter uses ephemeral inline DataGround memory. No default persistent cache is created.
 
+
+## Generated interactable schema
+
+When a lens is explicitly selected and verifies, the CLI also emits a declarative FileVisor interactable schema. Examples:
+
+- JSON → read-only JSON tree with expand/collapse and JSON-pointer copy controls.
+- UTF-8 → read-only text view with selection/copy controls.
+- Integer → numeric value view.
+- Opaque bytes → hex view with byte-range selection.
+- IPv4 datagram → packet-field view.
+
+The schema carries source identity, revision strength, original byte coordinates, source scope, and both parent/window digests. Controls are presentation-only. The schema always contains an empty operations list and authority.granted=false.
+
+This is intentionally not generated executable code. It gives a consumer a safe, source-grounded interface representation while leaving actions to a separate qualified realizer and explicit authorization contract. A tampered or unverifiable interpretation is refused before a schema is emitted.
+
 ## Why candidate views do not become actions
 
 A JSON object may be valid JSON and also valid UTF-8. A four-byte sequence may be a valid integer under two endian conventions. Structural validity alone cannot resolve the producer's intent.
