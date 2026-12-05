@@ -239,4 +239,5 @@ class RemoteHTTPSource:
             revision_id=descriptor.revision_id,
             start=actual_start, end=actual_end, total_length=total,
             data=response.body, bytes_transferred=len(response.body),
+            scope=("complete-object" if actual_start == 0 and actual_end == total - 1 else "verified-range"),
         )
