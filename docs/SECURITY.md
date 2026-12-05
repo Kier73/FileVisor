@@ -52,6 +52,7 @@ The optional browser viewer is a separate read-only loopback service:
 - It exposes one source already admitted by the CLI, under a random per-process URL token. HTTP requests cannot register or change the remote URL.
 - It validates Host and any supplied Origin against the exact loopback host/port.
 - It does not enable CORS and returns same-origin resource policy, no-store, nosniff, no-referrer, and a restrictive CSP.
+- It always serves the virtual resource as application/pdf; it never forwards an untrusted origin Content-Type such as text/html into the local browser origin.
 - It refuses sources with unknown revision strength because a multi-range viewer cannot safely assemble one document snapshot from unversioned reads.
 - It requires explicit single byte ranges and does not support full-body GET or multi-range requests.
 - It has cumulative response-body byte and request ceilings.
