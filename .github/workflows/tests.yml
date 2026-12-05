@@ -49,6 +49,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install FileVisor optional DuckDB integration dependencies
+        run: python -m pip install -e ".[duckdb]"
       - name: Verify optional ecosystem bridges against pinned repositories
         env:
           PYTHONPATH: src:deps/VL-I/src:deps/VL-I:deps/Structural-Vision/src:deps/VL-64/src:deps/VL-64:deps/E-CPU
