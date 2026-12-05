@@ -116,7 +116,8 @@ This verifies the cross-repository memory path and source-reuse behavior on a sy
 **Query:** `SELECT sum(value) FROM read_parquet('filevisor://fixture.parquet') WHERE id < 1000`  
 **Expected and observed result:** 999,000  
 **Integration:** DuckDB Python + fsspec FileVisor filesystem + RemoteHTTPSource fake range origin.  
-**CI run:** [47567123023](https://github.com/Kier73/FileVisor/actions/runs/47567123023)
+**DuckDB:** 2.0.1  
+**CI run:** [47567200933](https://github.com/Kier73/FileVisor/actions/runs/47567200933)
 
 | Measurement | Result |
 |---|---:|
@@ -125,6 +126,7 @@ This verifies the cross-repository memory path and source-reuse behavior on a sy
 | Bytes avoided | 27,417,348 bytes |
 | Transfer reduction | 99.288% |
 | Explicit range requests | 5 |
+| Exact FileVisor range receipts | 5 |
 | Full-body GETs | 0 |
 | Query result | 999,000 |
 
