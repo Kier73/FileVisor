@@ -67,5 +67,85 @@ class StructuralVisionBridgeTests(unittest.TestCase):
         self.assertEqual(bundle.receipt.evidence_scope, "verified-range")
 
 
+
+class ECPUDataGroundBridgeTests(unittest.TestCase):
+    def fixture(self):
+        data = b'{"count":3,"ratio":1.25}'
+        descriptor = SourceDescriptor(
+            source_id="c" * 64,
+            locator="https://example.org/large.json",
+            size=4096,
+            media_type="application/json",
+            etag='"json-v1"',
+            last_modified=None,
+            range_advertised=True,
+            revision_id="d" * 64,
+            revision_strength="strong",
+        )
+        observation = RangeObservation(
+            source_id=descriptor.source_id,
+            revision_id=descriptor.revision_id,
+            start=128,
+            end=127 + len(data),
+            total_length=4096,
+            data=data,
+            bytes_transferred=len(data),
+            scope="verified-range",
+        )
+        return descriptor, observation
+
+    def imports(self):
+        try:
+            from mailcpu.computational_objects import ComputationalObjectStore
+            from mailcpu.data_ground import DataGround, DataLens
+            from filevisor.integrations.ecpu import build_data_ground
+        except ModuleNotFoundError as exc:
+            if exc.name == "mailcpu":
+                self.skipTest("E-CPU source checkout not available")
+            raise
+        return ComputationalObjectStore, DataGround, DataLens, build_data_ground
+
+    def test_candidate_views_are_evidence_linked_and_do_not_select_meaning(self):
+        _, _, _, build_data_ground = self.imports()
+        descriptor, observation = self.fixture()
+        adapter = build_data_ground(observation, descriptor)
+        survey = adapter.candidate_views()
+        admitted = [item["lens"] for item in survey["candidate_survey"]["results"]
+                    if item["status"] == "structurally-admitted"]
+        self.assertIn("json", admitted)
+        self.assertIsNone(survey["interpretation_selected"])
+        self.assertEqual(survey["source"]["window_source_start"], 128)
+        self.assertEqual(survey["source"]["source_observation_scope"], "verified-range")
+        claim = adapter.interpret("json")
+        self.assertTrue(adapter.verify_interpretation(claim))
+        self.assertEqual(claim.structure["domain"], "finite-string-map")
+
+    def test_optional_page_store_retains_only_the_selected_observation_window(self):
+        ComputationalObjectStore, DataGround, _, build_data_ground = self.imports()
+
+        class MemoryBacking:
+            page_size = 4096
+            def __init__(self):
+                self.pages = {}
+            def put_page(self, data):
+                digest = hashlib.sha256(data).hexdigest()
+                self.pages[digest] = data
+                return digest
+            def get_page(self, digest):
+                return self.pages[digest]
+
+        descriptor, observation = self.fixture()
+        backing = MemoryBacking()
+        store = ComputationalObjectStore(backing, chunk_size=4096, max_object_bytes=65536)
+        adapter = build_data_ground(observation, descriptor, store=store)
+        self.assertEqual(adapter.manifest.size_bytes, len(observation.data))
+        self.assertEqual(adapter.manifest.content_digest, observation.content_digest)
+        self.assertEqual(adapter.provenance["source_observation_scope"], "verified-range")
+        self.assertEqual(adapter.ground.source_scope, "full-object-content-verified")
+        self.assertEqual(store.read_bytes(adapter.manifest), observation.data)
+        self.assertTrue(adapter.verify_interpretation(adapter.interpret("json")))
+        self.assertEqual(len(backing.pages), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
