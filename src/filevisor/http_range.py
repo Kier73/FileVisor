@@ -1,0 +1,207 @@
+"""Bounded HTTPS range source with strict response and revision checks.
+
+DNS filtering is defense in depth. The initial urllib transport does not pin the
+resolved address to the socket; see docs/SECURITY.md before exposing it to
+untrusted URLs or multi-tenant callers.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import ipaddress
+import re
+import socket
+import urllib.error
+import urllib.request
+from urllib.parse import urlsplit
+
+from .contracts import (
+    FileVisorError, PolicyError, ProtocolError, RangeNotSatisfiable,
+    RangeNotSupported, ResourceBudget, RevisionPin, SourceChangedError,
+    SourceDescriptor, RangeObservation, digest, safe_source_locator,
+    source_identity,
+)
+
+
+@dataclass(frozen=True)
+class HTTPResponse:
+    status: int
+    headers: dict[str, str]
+    body: bytes
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class UrllibTransport:
+    """Small injectable transport. Redirects are surfaced, never followed."""
+
+    def request(self, method, url, headers, timeout, max_body_bytes) -> HTTPResponse:
+        request = urllib.request.Request(url, method=method, headers=headers)
+        try:
+            response = urllib.request.build_opener(NoRedirect).open(request, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            response = exc
+        except (urllib.error.URLError, OSError, TimeoutError) as exc:
+            raise FileVisorError(f"HTTP transport failed: {type(exc).__name__}") from exc
+        with response:
+            status = getattr(response, "status", response.code)
+            body = response.read(max_body_bytes + 1) if method != "HEAD" else b""
+            return HTTPResponse(
+                int(status),
+                {str(k).lower(): str(v).strip() for k, v in response.headers.items()},
+                body,
+            )
+
+
+class RemoteHTTPSource:
+    """Read exact byte ranges from one explicitly approved HTTPS URL."""
+
+    def __init__(
+        self, url: str, *, allowed_hosts: set[str] | frozenset[str],
+        budget: ResourceBudget | None = None, transport=None, resolver=None,
+    ) -> None:
+        self.url = url
+        self.budget = budget or ResourceBudget()
+        self.transport = transport or UrllibTransport()
+        self.resolver = resolver or socket.getaddrinfo
+        self.allowed_hosts = frozenset(h.lower() for h in allowed_hosts)
+        self._descriptor: SourceDescriptor | None = None
+        self.request_count = 0
+        self.bytes_transferred = 0
+        self._validate_target()
+
+    def _validate_target(self) -> None:
+        parsed = urlsplit(self.url)
+        host = parsed.hostname
+        if (
+            parsed.scheme.lower() != "https" or not host
+            or parsed.username is not None or parsed.password is not None
+            or parsed.fragment or parsed.port not in (None, 443)
+            or host.lower() not in self.allowed_hosts
+        ):
+            raise PolicyError("Target must be an allowlisted HTTPS URL on port 443 without credentials or fragment")
+        try:
+            answers = self.resolver(host, 443, type=socket.SOCK_STREAM)
+        except OSError as exc:
+            raise PolicyError("Target host did not resolve") from exc
+        if not answers:
+            raise PolicyError("Target host has no address")
+        for answer in answers:
+            address = ipaddress.ip_address(answer[4][0])
+            if not address.is_global:
+                raise PolicyError("Target resolves to a non-public IP address")
+
+    def _request(self, method: str, headers: dict[str, str], max_body: int) -> HTTPResponse:
+        if self.request_count >= self.budget.max_requests:
+            raise PolicyError("Request budget exhausted")
+        self.request_count += 1
+        response = self.transport.request(
+            method, self.url, headers, self.budget.timeout_seconds, max_body,
+        )
+        self.bytes_transferred += len(response.body)
+        if len(response.body) > max_body:
+            raise PolicyError("Response exceeded byte budget")
+        if 300 <= response.status < 400:
+            raise PolicyError("Redirect refused; authorize and resolve each hop explicitly")
+        return response
+
+    def describe(self) -> SourceDescriptor:
+        if self._descriptor is not None:
+            return self._descriptor
+        response = self._request("HEAD", {
+            "User-Agent": "FileVisor/0.1",
+            "Accept": "*/*",
+            "Accept-Encoding": "identity",
+        }, 0)
+        if response.status != 200:
+            raise ProtocolError(f"HEAD metadata request returned HTTP {response.status}")
+        if response.headers.get("content-encoding", "identity").lower() != "identity":
+            raise ProtocolError("Encoded representations are not admitted")
+        raw_size = response.headers.get("content-length")
+        if raw_size is not None and not re.fullmatch(r"\d+", raw_size):
+            raise ProtocolError("Invalid Content-Length metadata")
+        size = int(raw_size) if raw_size is not None else None
+        etag = response.headers.get("etag")
+        last_modified = response.headers.get("last-modified")
+        strong = bool(etag and not etag.startswith("W/"))
+        strength = "strong" if strong else ("weak" if etag or last_modified or size is not None else "unknown")
+        revision_id = digest("filevisor.revision.v1", {
+            "etag": etag, "last_modified": last_modified, "size": size,
+        })
+        self._descriptor = SourceDescriptor(
+            source_id=source_identity(self.url),
+            locator=safe_source_locator(self.url),
+            size=size,
+            media_type=response.headers.get("content-type"),
+            etag=etag,
+            last_modified=last_modified,
+            range_advertised="bytes" in response.headers.get("accept-ranges", "").lower(),
+            revision_id=revision_id,
+            revision_strength=strength,
+        )
+        return self._descriptor
+
+    def read_range(self, start: int, length: int, pin: RevisionPin | None = None) -> RangeObservation:
+        if type(start) is not int or start < 0:
+            raise ValueError("Range start must be a non-negative integer")
+        if type(length) is not int or length < 1:
+            raise ValueError("Range length must be a positive integer")
+        if length > self.budget.max_bytes:
+            raise PolicyError("Requested range exceeds byte budget")
+        descriptor = self.describe()
+        pin = pin or RevisionPin.from_descriptor(descriptor)
+        if pin.source_id != descriptor.source_id or pin.revision_id != descriptor.revision_id:
+            raise SourceChangedError("Revision pin does not belong to this source descriptor")
+        if pin.size is not None and start >= pin.size:
+            raise RangeNotSatisfiable("Requested offset is beyond end of source")
+        end = start + length - 1
+        headers = {
+            "User-Agent": "FileVisor/0.1",
+            "Accept": "*/*",
+            "Accept-Encoding": "identity",
+            "Range": f"bytes={start}-{end}",
+        }
+        if pin.strength == "strong" and pin.etag:
+            headers["If-Match"] = pin.etag
+        response = self._request("GET", headers, length)
+        if response.status == 412:
+            raise SourceChangedError("Source revision changed after it was pinned")
+        if response.status == 416:
+            raise RangeNotSatisfiable("Remote source rejected the requested range")
+        if response.status == 200:
+            raise RangeNotSupported("Server ignored Range and returned HTTP 200; full-object fallback is disabled")
+        if response.status != 206:
+            raise ProtocolError(f"Range request returned HTTP {response.status}")
+        if response.headers.get("content-encoding", "identity").lower() != "identity":
+            raise ProtocolError("Range response used a non-identity content encoding")
+        content_range = response.headers.get("content-range", "")
+        match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", content_range)
+        if not match:
+            raise ProtocolError("Missing or malformed Content-Range")
+        actual_start, actual_end, total = map(int, match.groups())
+        if actual_start != start or actual_end < actual_start or total <= actual_end:
+            raise ProtocolError("Content-Range coordinates are inconsistent")
+        expected_end = min(end, total - 1)
+        if actual_end != expected_end:
+            raise ProtocolError("Content-Range does not cover the requested interval")
+        if pin.size is not None and total != pin.size:
+            raise SourceChangedError("Remote total length changed after revision pin")
+        expected_length = actual_end - actual_start + 1
+        if len(response.body) != expected_length:
+            raise ProtocolError("Range body length does not match Content-Range")
+        declared_length = response.headers.get("content-length")
+        if declared_length is not None and (
+            not re.fullmatch(r"\d+", declared_length) or int(declared_length) != expected_length
+        ):
+            raise ProtocolError("Content-Length does not match range body")
+        response_etag = response.headers.get("etag")
+        if pin.strength == "strong" and response_etag != pin.etag:
+            raise SourceChangedError("Range response ETag does not match pinned strong ETag")
+        return RangeObservation(
+            source_id=descriptor.source_id,
+            revision_id=descriptor.revision_id,
+            start=actual_start, end=actual_end, total_length=total,
+            data=response.body, bytes_transferred=len(response.body),
+        )
