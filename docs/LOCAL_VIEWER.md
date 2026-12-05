@@ -52,13 +52,17 @@ The local gateway does not accept a URL from an HTTP request. The remote source 
 
 ## Browser implementation
 
-The first viewer uses PDF.js 4.10.38 from cdnjs. It pins the API and worker to the same version and sets:
+The first viewer uses PDF.js 4.10.38 from cdnjs. It pins the API and worker to the same version and supplies a custom PDFDataRangeTransport rather than asking PDF.js to discover the network protocol itself.
+
+The viewer first requests bytes 0–65,535. It derives total length and the local revision ETag from that 206 response, then passes the initial bytes to PDFDataRangeTransport. Every later requestDataRange(begin, end) becomes an explicit HTTP Range request for bytes begin through end-1. The adapter checks Content-Range, total length, body length, and the local ETag before returning bytes to PDF.js. If the ETag is strong, it is sent as If-Range; weak validators are handled by the FileVisor source provider.
+
+The PDF.js loading options set:
 
 - disableStream = true
 - disableAutoFetch = true
 - rangeChunkSize = 65536
 
-This is intended to prevent speculative full-document streaming and automatic prefetch while the user navigates pages. PDF.js is a mature rendering/parser component; FileVisor supplies the remote range endpoint and source evidence.
+This prevents PDF.js from issuing an initial unbounded GET or automatically prefetching the entire document while the user navigates pages. PDF.js is the specialized rendering/parser component; FileVisor supplies the explicit range transport, source revision checks, and evidence boundary.
 
 The browser loads the PDF.js JavaScript and worker from cdnjs. The PDF document itself is requested from the local FileVisor origin, not uploaded to the CDN. A future packaged desktop/browser distribution should bundle the PDF.js library and worker locally so viewing does not depend on CDN availability.
 
@@ -86,7 +90,7 @@ The token is a local capability, not multi-user authentication. Do not expose th
 - The viewer's API and worker are CDN-hosted for this prototype.
 - No local persistent cache or derived page cache exists.
 - No credential provider is implemented.
-- PDF.js rendering is implemented, but an actual browser automation test against a real PDF fixture is still required.
+- PDF.js rendering is implemented. Browser automation is being exercised against a pinned Mozilla PDF fixture; see the current process log for the latest run.
 
 ## Verification
 
