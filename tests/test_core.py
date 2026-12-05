@@ -49,11 +49,14 @@ def partial(data=b"cdef", start=2, total=10, etag='"v1"', extra=None):
     return HTTPResponse(206, headers, data)
 
 
-def source(*responses, budget=None, url="https://example.org/data.bin", resolver=PUBLIC_DNS):
-    return RemoteHTTPSource(
+def source(*responses, budget=None, url="https://example.org/data.bin", resolver=PUBLIC_DNS, pre_describe=True):
+    client = RemoteHTTPSource(
         url, allowed_hosts={"example.org"}, budget=budget,
         transport=FakeTransport(*responses), resolver=resolver,
     )
+    if pre_describe:
+        client.describe()
+    return client
 
 
 class ContractTests(unittest.TestCase):
@@ -103,7 +106,7 @@ class HTTPRangeTests(unittest.TestCase):
         self.assertEqual(descriptor.revision_strength, "strong")
 
     def test_observer_emits_ordered_events_and_verifiable_receipt(self):
-        client = source(head(), partial())
+        client = source(partial(), pre_describe=False)
         events = list(observe_range(client, 2, 4))
         self.assertEqual([event.kind for event in events],
                          ["plan", "evidence", "result", "receipt"])
@@ -112,6 +115,7 @@ class HTTPRangeTests(unittest.TestCase):
         receipt = ObservationReceipt(**events[3].payload)
         self.assertTrue(receipt.verify())
         self.assertEqual(events[3].payload["revision_strength"], "strong")
+        self.assertEqual(client.request_count, 1)
 
     def test_server_ignoring_range_is_refused(self):
         client = source(head(), HTTPResponse(200, {"content-length": "10"}, b"0123456789"))
@@ -327,6 +331,17 @@ class HTTPRangeTests(unittest.TestCase):
         )
         with self.assertRaises(SourceChangedError):
             client.read_range(2, 4)
+
+
+    def test_range_first_bootstrap_discovers_metadata_in_one_request(self):
+        client = source(partial(), pre_describe=False)
+        observation = client.read_range(2, 4)
+        descriptor = client.describe()
+        self.assertEqual(client.request_count, 1)
+        self.assertEqual(descriptor.size, 10)
+        self.assertEqual(descriptor.revision_strength, "strong")
+        self.assertEqual(observation.data, b"cdef")
+        self.assertNotIn("If-Match", client.transport.calls[0][2])
 
 if __name__ == "__main__":
     unittest.main()
