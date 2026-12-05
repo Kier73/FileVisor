@@ -1,17 +1,17 @@
 """Bounded HTTPS range source with strict response and revision checks.
 
-DNS filtering is defense in depth. The initial urllib transport does not pin the
-resolved address to the socket; see docs/SECURITY.md before exposing it to
-untrusted URLs or multi-tenant callers.
+The default transport resolves a hostname, rejects non-public addresses, and
+connects to the selected IP while retaining TLS hostname verification. It does
+not follow redirects. Explicit host admission is still required.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+import http.client
 import ipaddress
 import re
 import socket
-import urllib.error
-import urllib.request
+import ssl
 from urllib.parse import urlsplit
 
 from .contracts import (
@@ -29,30 +29,64 @@ class HTTPResponse:
     body: bytes
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPS connection to a chosen IP with the original hostname as SNI."""
+
+    def __init__(self, hostname: str, port: int, ip_address: str, timeout: float):
+        super().__init__(hostname, port=port, timeout=timeout, context=ssl.create_default_context())
+        self._pinned_ip = ip_address
+
+    def connect(self):
+        sock = socket.create_connection((self._pinned_ip, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
 
 
 class UrllibTransport:
-    """Small injectable transport. Redirects are surfaced, never followed."""
+    """Pinned HTTPS transport. Redirects are surfaced, never followed."""
+
+    def __init__(self, resolver=None):
+        self.resolver = resolver or socket.getaddrinfo
+
+    def _resolve_public_ip(self, hostname: str, port: int) -> str:
+        try:
+            answers = self.resolver(hostname, port, type=socket.SOCK_STREAM)
+        except OSError as exc:
+            raise PolicyError("Target host did not resolve") from exc
+        if not answers:
+            raise PolicyError("Target host has no address")
+        public = []
+        for answer in answers:
+            address = ipaddress.ip_address(answer[4][0])
+            if not address.is_global:
+                raise PolicyError("Target resolves to a non-public IP address")
+            public.append(str(address))
+        return public[0]
 
     def request(self, method, url, headers, timeout, max_body_bytes) -> HTTPResponse:
-        request = urllib.request.Request(url, method=method, headers=headers)
+        parsed = urlsplit(url)
+        if parsed.scheme.lower() != "https" or not parsed.hostname:
+            raise PolicyError("Pinned transport accepts HTTPS URLs only")
+        port = parsed.port or 443
+        if port != 443:
+            raise PolicyError("Pinned transport accepts port 443 only")
+        ip_address = self._resolve_public_ip(parsed.hostname, port)
+        path = parsed.path or "/"
+        if parsed.query:
+            path += "?" + parsed.query
+        connection = _PinnedHTTPSConnection(parsed.hostname, port, ip_address, timeout)
         try:
-            response = urllib.request.build_opener(NoRedirect).open(request, timeout=timeout)
-        except urllib.error.HTTPError as exc:
-            response = exc
-        except (urllib.error.URLError, OSError, TimeoutError) as exc:
-            raise FileVisorError(f"HTTP transport failed: {type(exc).__name__}") from exc
-        with response:
-            status = getattr(response, "status", response.code)
+            connection.request(method, path, body=None, headers=headers)
+            response = connection.getresponse()
             body = response.read(max_body_bytes + 1) if method != "HEAD" else b""
             return HTTPResponse(
-                int(status),
-                {str(k).lower(): str(v).strip() for k, v in response.headers.items()},
+                int(response.status),
+                {str(k).lower(): str(v).strip() for k, v in response.getheaders()},
                 body,
             )
+        except (OSError, http.client.HTTPException, ssl.SSLError, TimeoutError) as exc:
+            raise FileVisorError(f"HTTP transport failed: {type(exc).__name__}") from exc
+        finally:
+            connection.close()
 
 
 class RemoteHTTPSource:
@@ -64,8 +98,8 @@ class RemoteHTTPSource:
     ) -> None:
         self.url = url
         self.budget = budget or ResourceBudget()
-        self.transport = transport or UrllibTransport()
         self.resolver = resolver or socket.getaddrinfo
+        self.transport = transport or UrllibTransport(resolver=self.resolver)
         self.allowed_hosts = frozenset(h.lower() for h in allowed_hosts)
         self._descriptor: SourceDescriptor | None = None
         self.request_count = 0
@@ -82,6 +116,7 @@ class RemoteHTTPSource:
             or host.lower() not in self.allowed_hosts
         ):
             raise PolicyError("Target must be an allowlisted HTTPS URL on port 443 without credentials or fragment")
+        # Admission check is repeated by the transport immediately before connect.
         try:
             answers = self.resolver(host, 443, type=socket.SOCK_STREAM)
         except OSError as exc:
