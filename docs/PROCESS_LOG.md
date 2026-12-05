@@ -51,3 +51,56 @@ Build FileVisor as the consumer-facing pipe for remotely hosted information. Cre
 5. Add progressive observer events and receipts.
 6. Add a minimal CLI and quickstart only after the library contract is tested.
 
+
+## 2026-12-05 — Session 002: executable remote-observation slice and ecosystem bridges
+
+### Implemented
+
+- Added the Python 3.11+ package under src/filevisor/ with no mandatory runtime dependencies.
+- Added immutable source, revision, range, budget, event, and receipt contracts with canonical domain-separated SHA-256 identities.
+- Added an HTTPS-only remote source provider. It requires explicit host allowlisting, rejects credentials/fragments/non-443 ports, filters non-public DNS answers, refuses redirects, and uses a custom HTTPS connection that connects to the selected IP while preserving the original hostname for TLS SNI and certificate verification.
+- Added HEAD metadata discovery, strong ETag pinning with If-Match, identity content encoding, strict 206 / Content-Range / Content-Length / body-size validation, and typed refusal for ignored Range, stale revisions, malformed ranges, compressed responses, and resource-budget exhaustion.
+- Added the progressive observer event sequence: plan → evidence → result → receipt. Result bytes travel separately from JSON metadata. Receipts self-verify.
+- Added explicit scope distinction: a byte interval covering the complete object is complete-object; any smaller interval remains verified-range.
+- Added a JSONL CLI for metadata inspection and bounded byte reads.
+- Added optional bridges. The VL-64 bridge reuses experiments/byte_fabric/sources.capture_bytes and ground.ground_for_capture rather than copying their logic. The Structural-Vision bridge constructs the upstream canonical SourceRef, RepresentationRef, GroundSpec, ObserverIntention, ResourceVector, RealizerSpec and ObservationReceipt types.
+- Added security documentation, implementation status in README/architecture, and separate core/integration CI jobs.
+
+### Upstream source pins used by integration CI
+
+- Structural-Vision: f46aa6ce1d17ea81d80d689d2b57f06b4b10d05c.
+- VL-64: e3242bcf5cb51bd54b3b195f4b2148128169380d.
+
+The bridge tests ran against these exact checkouts. Both passed: Structural-Vision source/intention/receipt identity round-trip and VL-64 partial capture → Generic Byte Ground.
+
+### Test and correction record
+
+- First core CI run exposed a classification issue: a server that ignored Range returned HTTP 200 with a body larger than the requested interval. The generic response-size guard raised PolicyError before the more precise RangeNotSupported condition. The guard order was corrected so HTTP 200 on a range request is refused as ignored Range, while the body remains bounded by the transport.
+- The next core run passed 19/19 tests.
+- Subsequent tests added full-object scope classification, mixed public/private DNS rejection, IP selection, content-length mismatch, missing Content-Range, and socket-level pinning/TLS-hostname assertions.
+- The pinned-connection test initially failed only during test-double cleanup because the fake TLS wrapper returned a string without close(). The fake now returns a closable socket object. This was a test harness defect, not a production transport failure.
+- Latest verified core run at commit 47fcc9584acee4c2cceba0b18da3b65e56fd4877: 26 tests passed; two optional integration tests were skipped in the core-only job because the external source checkouts were intentionally absent.
+- Latest verified integration run at the same commit: two tests passed against the pinned upstream repositories.
+- CI run: https://github.com/Kier73/FileVisor/actions/runs/47563686244.
+
+### Remaining verification boundary
+
+The core HTTP behavior so far is tested against deterministic fake HTTP responses. Socket address pinning and TLS hostname selection are separately unit-tested with a controlled socket double. This does not yet constitute a real external HTTP transfer. A dedicated live HTTPS range smoke job has now been added against a public raw GitHub fixture; its result is pending and will be recorded after CI completes.
+
+### Architectural findings
+
+1. The FileVisor transport/evidence contract is small enough to bridge to both upstream systems without a mandatory dependency or fork.
+2. Structural-Vision's verified-range SourceRef is the correct identity for a FileVisor partial observation; its existing receipt then binds that evidence to an intention and realizer.
+3. VL-64's Generic Byte Ground already distinguishes prefix capture from complete-source capture. The bridge preserves this exact scope and total length.
+4. A strong ETag is useful for source revision consistency, but weak or missing validators must remain weak/unknown; they cannot be silently treated as immutable revisions.
+5. A transport success is not a format interpretation. The current runtime deliberately stops at exact byte evidence; PDF, Parquet, Safetensors and adaptive interpretation remain later adapters.
+6. DNS filtering alone is insufficient. The default transport now connects to the resolved public IP directly and uses the original hostname for TLS verification, avoiding a second hostname resolution in the HTTP connection path.
+
+### Next actions
+
+1. Confirm the live HTTPS range smoke result; correct any transport interoperability issues.
+2. Add a reproducible range-vs-full-download benchmark harness and report actual transferred bytes.
+3. Add one format-aware adapter, likely Parquet via DuckDB HTTPFS, with query correctness and byte-transfer measurements.
+4. Add a consumer-facing PDF.js viewer integration as a separate presentation layer rather than a PDF parser in the core.
+5. Continue revising this log and plan after each verified phase.
+
