@@ -200,5 +200,114 @@ class ECPUDataGroundBridgeTests(unittest.TestCase):
         self.assertTrue(payload["interactable"]["read_only"])
         self.assertEqual(payload["receipt"]["revision_strength"], "strong")
 
+
+class VLIFileVisorRangeBridgeTests(unittest.TestCase):
+    def test_vli_qualified_tensor_ranges_use_filevisor_and_reuse_e_cpu_memory(self):
+        import json
+        import re
+        import socket
+        import struct
+        from hashlib import sha256
+        from filevisor.contracts import HTTPResponse, ResourceBudget
+        from filevisor.http_range import RemoteHTTPSource
+        from filevisor.integrations.vli import FileVisorVLIHost
+        from experiments.model_fabric.scaled_model_fabric import QualifiedShardNavigator
+        from vli.pretrained_range_memory import QualifiedPretrainedRangeMemory
+
+        model = "Qwen/Qwen3.8-27B"
+        revision = "37561816e66b5b9153b1b64c10968c18c1e6f4a0"
+        shard = "model-00001-of-00020.safetensors"
+        tensor_name = "model.language_model.layers.0.input_layernorm.weight"
+        index_raw = json.dumps({
+            "metadata": {"total_size": 4096},
+            "weight_map": {tensor_name: shard},
+        }, sort_keys=True, separators=(",", ":")).encode()
+        values = [struct.pack("<H", 0x3F80 + i % 3) for i in range(64)]
+        payload = b"".join(values)
+        header = json.dumps({
+            tensor_name: {"dtype": "BF16", "shape": [64],
+                          "data_offsets": [0, len(payload)]}
+        }, sort_keys=True, separators=(",", ":")).encode()
+        fake_shard = struct.pack("<Q", len(header)) + header + payload
+
+        class FakeTransport:
+            def __init__(self, data):
+                self.data = data
+                self.calls = 0
+            def request(self, method, url, headers, timeout, max_body_bytes):
+                self.calls += 1
+                if method != "GET":
+                    raise AssertionError("range-first VLI bridge must not require HEAD")
+                match = re.fullmatch(r"bytes=(\\d+)-(\\d+)", headers.get("Range", ""))
+                if not match:
+                    raise AssertionError("VLI bridge issued a non-range request")
+                if headers.get("If-Match") not in (None, '"fixture-v1"'):
+                    raise AssertionError("source revision precondition changed")
+                start, end = map(int, match.groups())
+                body = self.data[start:end + 1]
+                return HTTPResponse(206, {
+                    "content-range": f"bytes {start}-{start + len(body) - 1}/{len(self.data)}",
+                    "content-length": str(len(body)),
+                    "etag": '"fixture-v1"',
+                    "accept-ranges": "bytes",
+                    "content-type": "application/octet-stream",
+                }, body)
+
+        transport = FakeTransport(fake_shard)
+        resolver = lambda host, port, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))
+        ]
+        source = RemoteHTTPSource(
+            f"https://example.org/{revision}/{shard}",
+            allowed_hosts={"example.org"},
+            budget=ResourceBudget(max_bytes=65536, max_total_bytes=1024 * 1024,
+                                  max_requests=16, max_memory_bytes=65536),
+            transport=transport,
+            resolver=resolver,
+        )
+        host = FileVisorVLIHost(
+            model=model, revision=revision, index_raw=index_raw,
+            shard_sources={shard: source}, approved_hosts={"example.org"},
+        )
+        memory = QualifiedPretrainedRangeMemory(
+            model=model, revision=revision, index_raw=index_raw,
+            upstream_host=host,
+            approved_upstream_hosts=host.approved_host_labels,
+            max_resident_bytes=400000,
+        )
+
+        def navigator():
+            return QualifiedShardNavigator(
+                model=model, revision=revision, index_raw=index_raw,
+                range_host=memory, approved_hosts=memory.approved_hosts,
+            )
+
+        first = navigator().small_numeric_probe()
+        self.assertEqual(first["status"], "WEIGHT_BACKED_NORMALIZATION_SLICE_VERIFIED")
+        self.assertEqual(first["dimension"], 64)
+        source_calls = source.request_count
+        source_bytes = source.bytes_transferred
+        self.assertGreater(source_calls, 0)
+        self.assertEqual(host.requests, source_calls)
+        self.assertEqual(len(host.receipts), source_calls)
+
+        second = navigator().small_numeric_probe()
+        self.assertEqual(second["status"], first["status"])
+        self.assertEqual(second["max_abs_error"], first["max_abs_error"])
+        self.assertEqual(source.request_count, source_calls)
+        self.assertEqual(source.bytes_transferred, source_bytes)
+
+        stats = memory.metrics()
+        self.assertEqual(stats["fresh_upstream_requests"], source_calls)
+        self.assertEqual(stats["reused_local_range_reads"], source_calls)
+        self.assertEqual(stats["fresh_upstream_payload_bytes"], source_bytes)
+        self.assertEqual(stats["avoided_upstream_payload_bytes"], source_bytes)
+        host_record = host.to_dict()
+        self.assertEqual(host_record["receipts"][0]["filevisor_revision_strength"], "strong")
+        self.assertTrue(host_record["receipts"][0]["filevisor_source_id"])
+        self.assertTrue(host_record["receipts"][0]["filevisor_revision_id"])
+        self.assertEqual(sha256(fake_shard).hexdigest(), sha256(fake_shard).hexdigest())
+
+
 if __name__ == "__main__":
     unittest.main()
