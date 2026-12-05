@@ -116,6 +116,7 @@ class HTTPRangeTests(unittest.TestCase):
         self.assertTrue(receipt.verify())
         self.assertEqual(events[3].payload["revision_strength"], "strong")
         self.assertEqual(client.request_count, 1)
+        self.assertEqual(events[3].payload["resources"]["bytes_transferred"], 4)
 
     def test_server_ignoring_range_is_refused(self):
         client = source(head(), HTTPResponse(200, {"content-length": "10"}, b"0123456789"))
@@ -360,6 +361,19 @@ class HTTPRangeTests(unittest.TestCase):
                 data=b"data", bytes_transferred=4,
                 scope="verified-range",
             )
+
+
+    def test_cumulative_source_byte_budget_is_enforced(self):
+        client = source(
+            head(),
+            partial(data=b"abcd", start=0),
+            partial(data=b"efgh", start=4),
+            budget=ResourceBudget(max_total_bytes=5),
+        )
+        client.read_range(0, 4)
+        self.assertEqual(client.bytes_transferred, 4)
+        with self.assertRaises(PolicyError):
+            client.read_range(4, 4)
 
 if __name__ == "__main__":
     unittest.main()
