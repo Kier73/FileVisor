@@ -48,10 +48,6 @@ footer { padding: .75rem 1rem; color:GrayText; font-size:.8rem; }
 <main><canvas id="pdf"></canvas></main>
 <footer>The original document remains hosted remotely. FileVisor requests verified byte ranges as needed; it does not create a local copy.</footer>
 <script type="module">
-import * as pdfjsLib from "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs";
-pdfjsLib.GlobalWorkerOptions.workerSrc =
-  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs";
-
 const status = document.getElementById("status");
 const pageInput = document.getElementById("page");
 const pagesLabel = document.getElementById("pages");
@@ -89,6 +85,9 @@ async function renderPage(number) {
 }
 
 try {
+  const pdfjsLib = await import("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs");
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs";
   const task = pdfjsLib.getDocument({
     url: "./document.pdf",
     disableStream: true,
