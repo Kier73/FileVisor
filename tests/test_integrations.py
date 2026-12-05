@@ -149,6 +149,7 @@ class ECPUDataGroundBridgeTests(unittest.TestCase):
 
 
     def test_inspect_cli_exposes_candidates_and_explicit_lens_receipt(self):
+        self.imports()
         import io
         import json
         from contextlib import redirect_stdout
