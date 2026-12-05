@@ -111,3 +111,10 @@ A stable observer-host label includes the original hostname and a hash of the ex
 - The strong ETag requirement is stricter than the general FileVisor viewer because model tensor windows may be combined across multiple reads and must refer to one exact shard revision.
 - E-CPU/VL-I retention is caller-selected by composing the memory object; FileVisor does not create a generic persistent model cache.
 - This bridge is read-only. It does not grant model mutation, execution, or remote write authority.
+
+## Verified integration result
+
+The pinned CI integration uses a deterministic synthetic Safetensors shard with one 64-element BF16 tensor (not pretrained weights). The first tensor probe required three FileVisor range requests and transferred 245 bytes. The second identical probe returned the same verified result with zero additional remote requests; E-CPU/VL-I served all three retained ranges locally.
+
+See [benchmark notes](BENCHMARKS.md) and the [integration CI run](https://github.com/Kier73/FileVisor/actions/runs/47566529936). This validates the protocol and retention path, not full-checkpoint inference or live Hugging Face URL resolution.
+
