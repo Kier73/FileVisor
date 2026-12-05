@@ -90,7 +90,7 @@ The token is a local capability, not multi-user authentication. Do not expose th
 - The viewer's API and worker are CDN-hosted for this prototype.
 - No local persistent cache or derived page cache exists.
 - No credential provider is implemented.
-- PDF.js rendering is implemented. Browser automation is being exercised against a pinned Mozilla PDF fixture; see the current process log for the latest run.
+- Chromium browser automation now renders page 1 and page 2 of a pinned Mozilla PDF fixture through nine explicit Range GETs; no full-body GET occurs. This validates one PDF layout, not all PDFs. See docs/BENCHMARKS.md.
 
 ## Verification
 
