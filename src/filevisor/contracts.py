@@ -176,7 +176,8 @@ class ObservationReceipt:
     epistemic_status: str
     evidence_scope: str
     resources: Mapping[str, int]
-    receipt_digest: str
+    revision_strength: str = "unknown"
+    receipt_digest: str = ""
 
     @classmethod
     def create(
@@ -190,6 +191,7 @@ class ObservationReceipt:
             "locator": dict(locator), "result_digest": result_digest,
             "epistemic_status": epistemic_status,
             "evidence_scope": evidence_scope, "resources": dict(resources),
+            "revision_strength": revision_strength,
         }
         return cls(**payload, receipt_digest=digest("filevisor.receipt.v1", payload))
 
@@ -199,6 +201,7 @@ class ObservationReceipt:
             "locator": dict(self.locator), "result_digest": self.result_digest,
             "epistemic_status": self.epistemic_status,
             "evidence_scope": self.evidence_scope, "resources": dict(self.resources),
+            "revision_strength": self.revision_strength,
         }
         return self.receipt_digest == digest("filevisor.receipt.v1", payload)
 
@@ -209,6 +212,7 @@ class ObservationReceipt:
             "epistemic_status": self.epistemic_status,
             "evidence_scope": self.evidence_scope,
             "resources": dict(self.resources),
+            "revision_strength": self.revision_strength,
             "receipt_digest": self.receipt_digest,
         }
 
