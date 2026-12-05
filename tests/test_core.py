@@ -399,6 +399,8 @@ class SafeLocatorTests(unittest.TestCase):
         self.assertNotIn("password", str(serialized))
         self.assertNotIn("secret", str(serialized))
         self.assertNotIn("section", str(serialized))
+        self.assertNotIn("secret", repr(descriptor))
+        self.assertNotIn("password", repr(descriptor))
 
 
 if __name__ == "__main__":
