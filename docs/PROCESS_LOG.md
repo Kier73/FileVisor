@@ -202,3 +202,57 @@ The gateway is a useful prototype, not yet a release-ready PDF viewer. It suppor
 
 The local gateway confirms that FileVisor can serve as a virtual file provider to an existing consumer. PDF.js does not need to know about the remote origin, credentials, revision checks, or source-address translation. It sees a same-origin, read-only HTTP resource with standard Range semantics. FileVisor remains the navigator and evidence boundary; PDF.js remains the specialized document interpreter.
 
+
+## 2026-12-05 — Session 005: E-CPU candidate interpretation and explicit retained observation memory
+
+### Active-repository discovery
+
+A renewed search across E-CPU found a more direct bridge than the generic execution/worker relationship previously recorded:
+
+- mailcpu/data_ground.py: exact finite byte-window Ground, explicit DataLens interpretations, and candidate_views that reports structurally admitted lenses without selecting a meaning.
+- mailcpu/computational_objects.py: content-addressed ComputationalObjectManifest and ComputationalObjectStore, with bounded reads that resolve only intersecting pages.
+- mailcpu/structural_memory_pages.py: an existing host-bound page backing with a bounded four-page cache and measured regeneration/reuse retention policy.
+
+This work is materially relevant to two original FileVisor goals: generated candidate interpretations and optional memory over observed data.
+
+### Implemented E-CPU bridge
+
+Added src/filevisor/integrations/ecpu.py:
+
+- Builds E-CPU DataGround over a bounded window of at most 65,536 bytes from an already verified FileVisor observation.
+- Wraps the Ground with the original remote source ID, revision ID/strength, byte coordinates, total object length, parent observation digest, and source scope.
+- Exposes candidate_views without choosing a semantic interpretation.
+- Allows the caller to select a typed E-CPU DataLens and independently verify the interpretation.
+- If the caller supplies an E-CPU ComputationalObjectStore, persists only the selected observed window as a content-addressed object. It never fetches or claims to retain the unobserved remainder of the remote file.
+- Without a store, the DataGround remains ephemeral inline memory.
+
+Added integration tests for exact JSON candidate recognition, no automatic semantic selection, source-coordinate preservation, independent interpretation verification, and page-backed storage of only the selected window.
+
+### Pinned upstream integration CI
+
+Added E-CPU checkout at commit 32e7e84db8123277b5df2d7d567cbbdccdf4f8c6. The four cross-repository integration tests all passed:
+- VL-64 capture-to-Ground;
+- Structural-Vision source/intention/receipt identity;
+- E-CPU candidate views and interpretation verification;
+- E-CPU page-backed observation-window retention.
+
+The integration job also emitted an upstream SyntaxWarning in E-CPU computation_dag.py for an invalid escape sequence; it did not affect these tests and was not modified from FileVisor.
+
+### Additional security refinement
+
+The loopback PDF gateway now always serves application/pdf rather than forwarding the remote origin's Content-Type. This prevents an untrusted source from returning text/html and being interpreted as active HTML on the localhost viewer origin. A test covers this boundary.
+
+### Browser-test iteration
+
+The first real Chromium run installed successfully but failed before document loading because Playwright's wait_for_function evaluates a JavaScript predicate, which the viewer's deliberately restrictive CSP blocks without unsafe-eval.
+
+We did not weaken the CSP. Instead, the viewer now exposes render state through ordinary DOM data attributes, and the browser test waits using CSS selectors. The revised browser run is in progress. The test uses a pinned Mozilla PDF.js fixture and verifies that page navigation uses explicit local Range requests and transfers less than the full remote object.
+
+### Latest verification snapshot
+
+At the integration run triggered by commit 755419473f8f8ff602c159e6256fd770bfc64897:
+- core suite: 46 tests passed;
+- upstream integration suite: 4 tests passed;
+- live range smoke and range-vs-full benchmark: passed;
+- browser test: earlier CSP assertion failed as described; revised run pending.
+
