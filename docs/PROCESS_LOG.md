@@ -525,3 +525,12 @@ Applied it to SourceDescriptor.to_dict, E-CPU DataGround provenance, and generat
 
 Added tests that use a URL containing username, password, query token, and fragment and assert none appear in serialized output while the original locator digest remains correct. The E-CPU integration fixture also verifies that candidate survey and interactable output redact its signed query.
 
+
+### Redaction verification
+
+The next CI run ([47567639002](https://github.com/Kier73/FileVisor/actions/runs/47567639002)) passed:
+- Core: 51 tests discovered, 43 passed and 8 optional integrations skipped.
+- Pinned integration suite: 8/8 passed, including the signed-query redaction assertions in the E-CPU candidate and interactable path.
+- Live HTTPS range smoke: passed.
+- Chromium PDF navigation: still running at the time of this entry.
+
