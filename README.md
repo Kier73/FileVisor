@@ -124,6 +124,16 @@ PYTHONPATH=src python -m filevisor read \
 
 The read command emits JSON Lines: plan, evidence, result, and receipt. The result includes base64 for the exact requested bytes. FileVisor requires an explicit hostname allowlist, HTTPS on port 443, public DNS addresses, and a valid partial response. Redirects and full-body fallbacks are refused. A strong ETag is bound with If-Match when available.
 
+Survey candidate interpretations of a bounded remote window (requires the optional E-CPU source checkout on PYTHONPATH):
+
+~~~bash
+PYTHONPATH=src:/path/to/E-CPU python -m filevisor inspect \
+  https://files.example.org/metadata.json \
+  --allow-host files.example.org --offset 0 --length 4096
+~~~
+
+This reports structurally admissible candidate lenses without selecting a meaning. An explicit --lens json (or another installed lens) requests one interpretation. See [Candidate interpretation](docs/CLASSIFIER.md).
+
 Open a remote PDF in a local browser viewer without downloading the whole document:
 
 ~~~bash
@@ -159,7 +169,7 @@ The first executable slice now exists under src/filevisor/:
 
 The current CI has separate core and cross-repository bridge jobs. The core test suite uses deterministic fake HTTP responses; it does not yet claim a live external HTTP integration benchmark. PDF, Parquet, Safetensors, adaptive observation, and memory remain later phases.
 
-See the [implementation plan](docs/IMPLEMENTATION_PLAN.md), [process log](docs/PROCESS_LOG.md), [benchmark notes](docs/BENCHMARKS.md), [local PDF viewer](docs/LOCAL_VIEWER.md), and [security model](docs/SECURITY.md) for the exact state and limitations.
+See the [implementation plan](docs/IMPLEMENTATION_PLAN.md), [process log](docs/PROCESS_LOG.md), [benchmark notes](docs/BENCHMARKS.md), [local PDF viewer](docs/LOCAL_VIEWER.md), [candidate interpretation](docs/CLASSIFIER.md), and [security model](docs/SECURITY.md) for the exact state and limitations.
 
 ## First milestone
 
