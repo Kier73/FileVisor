@@ -109,3 +109,26 @@ The second probe returned the same weight-backed normalization result and numeri
 
 This verifies the cross-repository memory path and source-reuse behavior on a synthetic fixture. It does not claim a live download or inference benchmark against the full Qwen checkpoint. The actual hosted model source still requires a caller-supplied direct, revision-pinned shard URL with a strong ETag.
 
+
+## 2026-12-05 — DuckDB Parquet query through FileVisor ranges
+
+**Fixture:** synthetic 100,000-row Parquet file with three columns, 10,000-row groups, uncompressed payload column; generated deterministically in CI.  
+**Query:** `SELECT sum(value) FROM read_parquet('filevisor://fixture.parquet') WHERE id < 1000`  
+**Expected and observed result:** 999,000  
+**Integration:** DuckDB Python + fsspec FileVisor filesystem + RemoteHTTPSource fake range origin.  
+**CI run:** [47567112413](https://github.com/Kier73/FileVisor/actions/runs/47567112413)
+
+| Measurement | Result |
+|---|---:|
+| Full Parquet object | 27,614,019 bytes |
+| FileVisor response-body bytes | 196,671 bytes |
+| Bytes avoided | 27,417,348 bytes |
+| Transfer reduction | 99.288% |
+| Explicit range requests | 5 |
+| Full-body GETs | 0 |
+| Query result | 999,000 |
+
+The query projects only the id/value columns and filters to the first 1,000 rows. DuckDB uses Parquet metadata, row-group statistics, and column projection while the fsspec adapter maps every random read through FileVisor. The unprojected 25+ MiB payload column and unrelated row groups are not transferred.
+
+The test also verifies a strong source revision, a bounded 4 MiB cumulative budget, and one exact FileVisor ObservationReceipt per remote range. This is a synthetic fixture and a correctness/selectivity test, not a production throughput benchmark. Real Parquet files may have different row-group layout, statistics, compression, and query selectivity.
+
