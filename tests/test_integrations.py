@@ -203,6 +203,14 @@ class ECPUDataGroundBridgeTests(unittest.TestCase):
 
 class VLIFileVisorRangeBridgeTests(unittest.TestCase):
     def test_vli_qualified_tensor_ranges_use_filevisor_and_reuse_e_cpu_memory(self):
+        try:
+            import vli.pretrained_range_memory
+            import experiments.model_fabric.scaled_model_fabric
+            import mailcpu.computational_objects
+        except ModuleNotFoundError as exc:
+            if exc.name in {"vli", "experiments", "mailcpu"}:
+                self.skipTest("VL-I, VL-64, and E-CPU source checkouts are optional")
+            raise
         import json
         import re
         import socket
