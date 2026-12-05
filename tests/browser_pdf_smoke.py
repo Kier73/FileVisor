@@ -40,6 +40,8 @@ def main():
 
             page.on("console", lambda message: print("BROWSER CONSOLE:", message.type, message.text))
             page.on("pageerror", lambda error: print("BROWSER PAGE ERROR:", error))
+            page.on("requestfailed", lambda request: print("BROWSER REQUEST FAILED:", request.url, request.failure))
+            page.on("response", lambda response: print("BROWSER HTTP:", response.status, response.url))
             page.on("request", lambda request: browser_requests.append({
                 "method": request.method,
                 "range": request.headers.get("range"),
@@ -50,11 +52,20 @@ def main():
                 "url": response.url,
             }) if response.url == resource_url else None)
 
-            page.goto(server.viewer_url, wait_until="domcontentloaded", timeout=60_000)
-            page.wait_for_selector(
-                "#status[data-state='rendered'], #status[data-state='error']",
-                timeout=90_000,
-            )
+            navigation = page.goto(server.viewer_url, wait_until="domcontentloaded", timeout=60_000)
+            print("VIEWER NAVIGATION STATUS:", navigation.status if navigation else None)
+            print("VIEWER BODY:", page.locator("body").inner_text()[:500])
+            try:
+                page.wait_for_selector(
+                    "#status[data-state='rendered'], #status[data-state='error']",
+                    timeout=90_000,
+                )
+            except Exception:
+                print("VIEWER DOM:", page.content()[:5000])
+                print("DOCUMENT REQUESTS:", browser_requests)
+                print("DOCUMENT RESPONSES:", browser_responses)
+                print("REMOTE COUNTERS:", source.request_count, source.bytes_transferred)
+                raise
             first_status = page.locator("#status").inner_text()
             if page.locator("#status").get_attribute("data-state") != "rendered":
                 raise RuntimeError("PDF.js viewer failed: " + first_status)
