@@ -511,3 +511,17 @@ Run [47567200933](https://github.com/Kier73/FileVisor/actions/runs/47567200933) 
 - Query result 999,000.
 - Core suite, all eight ecosystem integrations, live HTTPS range smoke, and Chromium PDF page navigation passed.
 
+
+## 2026-12-05 — Session 010: provenance serialization and signed-URL hygiene
+
+A review of generated interactables exposed a privacy boundary: a remote URL may contain a signed query token or userinfo. Even though the source object needs the original URL to make requests, user-facing receipts and generated UI should not repeat bearer material.
+
+Implemented a shared safe_locator policy in contracts.py:
+- strip URL userinfo, query, and fragment from serialized locators;
+- preserve scheme, host, port, and path;
+- attach SHA-256 of the original locator so identity can still be correlated without exposing the token.
+
+Applied it to SourceDescriptor.to_dict, E-CPU DataGround provenance, and generated interactable schemas. The interactable uses the original locator digest supplied by provenance rather than hashing the already-redacted string. The CLI's describe/inspect outputs inherit the safe serialization.
+
+Added tests that use a URL containing username, password, query token, and fragment and assert none appear in serialized output while the original locator digest remains correct. The E-CPU integration fixture also verifies that candidate survey and interactable output redact its signed query.
+
