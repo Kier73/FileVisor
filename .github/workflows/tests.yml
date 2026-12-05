@@ -65,10 +65,10 @@ jobs:
               allowed_hosts={"raw.githubusercontent.com"},
               budget=ResourceBudget(max_bytes=128, max_requests=3),
           )
+          observed = source.read_range(0, 64)
           descriptor = source.describe()
           if descriptor.size is None or descriptor.size < 64:
               raise SystemExit("Origin did not provide usable object length")
-          observed = source.read_range(0, 64)
           if len(observed.data) != 64:
               raise SystemExit("Origin did not return the requested byte interval")
           if observed.content_digest != hashlib.sha256(observed.data).hexdigest():
