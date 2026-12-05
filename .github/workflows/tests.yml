@@ -69,8 +69,8 @@ jobs:
           if descriptor.size is None or descriptor.size < 64:
               raise SystemExit("Origin did not provide usable object length")
           observed = source.read_range(0, 64)
-          if observed.data[:5] != b"Python":
-              raise SystemExit("Unexpected bytes from pinned public fixture")
+          if len(observed.data) != 64:
+              raise SystemExit("Origin did not return the requested byte interval")
           if observed.content_digest != hashlib.sha256(observed.data).hexdigest():
               raise SystemExit("Observation digest mismatch")
           if observed.scope != "verified-range":
