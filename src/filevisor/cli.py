@@ -25,9 +25,29 @@ def main(argv=None) -> int:
     read.add_argument("--offset", type=int, required=True)
     read.add_argument("--length", type=int, required=True)
     read.add_argument("--allow-host", action="append", required=True)
+    serve_pdf = commands.add_parser("serve-pdf", help="open a remote PDF through a loopback range viewer")
+    serve_pdf.add_argument("url")
+    serve_pdf.add_argument("--allow-host", action="append", required=True)
+    serve_pdf.add_argument("--port", type=int, default=0)
     args = parser.parse_args(argv)
     try:
         source = RemoteHTTPSource(args.url, allowed_hosts=set(args.allow_host))
+        if args.command == "serve-pdf":
+            from .server import LocalPDFRangeServer
+            server = LocalPDFRangeServer(source, port=args.port)
+            _emit({
+                "kind": "viewer",
+                "url": server.viewer_url,
+                "binding": "127.0.0.1",
+                "retention": "stateless",
+            })
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+            finally:
+                server.server_close()
+            return 0
         if args.command == "describe":
             _emit({"kind": "source", "payload": source.describe().to_dict()})
             return 0
