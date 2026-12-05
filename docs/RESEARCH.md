@@ -102,6 +102,27 @@ Structural-Vision has immutable source and representation identities, task-speci
 
 **Gap:** the remote range acquisition layer and its integration with the canonical provenance contracts.
 
+
+### E-CPU DataGround and computational object storage
+
+- [DataGround implementation](https://github.com/Kier73/E-CPU/blob/main/mailcpu/data_ground.py)
+- [ComputationalObjectStore](https://github.com/Kier73/E-CPU/blob/main/mailcpu/computational_objects.py)
+- [StructuralMemoryPageBacking](https://github.com/Kier73/E-CPU/blob/main/mailcpu/structural_memory_pages.py)
+- [Transit byte objects design](https://github.com/Kier73/E-CPU/blob/main/docs/TRANSIT_BYTE_OBJECTS.md)
+- [Any-data mathematical interpretation](https://github.com/Kier73/E-CPU/blob/main/docs/DATA_GROUND_001_ANY_DATA_MATHEMATICAL_INTERPRETATION.md)
+
+This is a particularly close precedent for the generative-classifier and optional-memory portions of FileVisor.
+
+E-CPU DataGround admits finite byte windows into an exact mathematical byte-vector domain, then lets a receiver select bounded lenses such as UTF-8, JSON, unsigned integers, opaque bytes, or IPv4 datagrams. Its candidate survey reports which installed lenses are structurally admissible but explicitly leaves interpretation unselected. A successful parse is evidence of decodability under a declared lens, not proof of the producer's intended semantics.
+
+DataGround windows are limited to 65,536 bytes, a useful natural observation size for the first FileVisor classifier adapter.
+
+ComputationalObjectStore provides immutable content-addressed manifests over an existing PageBacking, with bounded reads that resolve only intersecting pages. StructuralMemoryPageBacking supplies a host-bound, bounded page cache over structural-memory references. The store's put_bytes operation stores the bytes supplied to it; it does not automatically know how to fetch a remote URL.
+
+**FileVisor lesson:** use DataGround as an optional candidate-interpretation layer over a verified observation window. If the caller explicitly enables retention and supplies an E-CPU ComputationalObjectStore, persist only that selected window as its own content-addressed object. Never imply that the unobserved remainder of the remote source was retained or verified.
+
+FileVisor now has an optional adapter at src/filevisor/integrations/ecpu.py. It preserves the original remote source/revision/range in a wrapper around DataGround, leaves candidate selection to the caller, and optionally stores only the selected window through the supplied E-CPU store.
+
 ### In-Formation-Space and E-CPU
 
 - [In-Formation-Space](https://github.com/Kier73/In-Formation-Space)
