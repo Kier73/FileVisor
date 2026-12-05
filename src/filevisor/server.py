@@ -28,6 +28,59 @@ const context = canvas.getContext("2d");
 let pdf = null;
 let rendering = false;
 
+class FileVisorRangeTransport extends pdfjsLib.PDFDataRangeTransport {
+  constructor(length, initialData, etag) {
+    super(length, initialData, false, "remote.pdf");
+    this.loadedBytes = initialData.length;
+    this.etag = etag;
+    this.controllers = new Set();
+  }
+
+  async requestDataRange(begin, end) {
+    const controller = new AbortController();
+    this.controllers.add(controller);
+    try {
+      const headers = { Range: "bytes=" + begin + "-" + (end - 1) };
+      if (this.etag && !this.etag.startsWith("W/")) {
+        headers["If-Range"] = this.etag;
+      }
+      const response = await fetch("./document.pdf", {
+        method: "GET",
+        headers,
+        cache: "no-store",
+        signal: controller.signal
+      });
+      if (response.status !== 206) {
+        throw new Error("Range request returned HTTP " + response.status);
+      }
+      const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(
+        response.headers.get("Content-Range") || ""
+      );
+      if (!match || Number(match[1]) !== begin || Number(match[3]) !== this.length) {
+        throw new Error("Range response did not match the pinned document");
+      }
+      const chunk = new Uint8Array(await response.arrayBuffer());
+      if (chunk.length !== Number(match[2]) - begin + 1) {
+        throw new Error("Range body length did not match Content-Range");
+      }
+      this.loadedBytes += chunk.length;
+      this.onDataRange(begin, chunk);
+      this.onDataProgress(this.loadedBytes, this.length);
+    } catch (error) {
+      status.textContent = "Remote range failed: " + error.message;
+      status.dataset.state = "error";
+      throw error;
+    } finally {
+      this.controllers.delete(controller);
+    }
+  }
+
+  abort() {
+    for (const controller of this.controllers) controller.abort();
+    this.controllers.clear();
+  }
+}
+
 async function renderPage(number) {
   if (!pdf || rendering) return;
   rendering = true;
@@ -58,8 +111,32 @@ try {
   const pdfjsLib = await import("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs");
   pdfjsLib.GlobalWorkerOptions.workerSrc =
     "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs";
+
+  status.textContent = "Requesting the first verified range…";
+  const firstResponse = await fetch("./document.pdf", {
+    method: "GET",
+    headers: { Range: "bytes=0-65535" },
+    cache: "no-store"
+  });
+  if (firstResponse.status !== 206) {
+    throw new Error("Initial range returned HTTP " + firstResponse.status);
+  }
+  const firstMatch = /^bytes 0-(\d+)\/(\d+)$/.exec(
+    firstResponse.headers.get("Content-Range") || ""
+  );
+  if (!firstMatch) throw new Error("Initial response omitted a valid Content-Range");
+  const totalLength = Number(firstMatch[2]);
+  const initialData = new Uint8Array(await firstResponse.arrayBuffer());
+  if (initialData.length !== Number(firstMatch[1]) + 1) {
+    throw new Error("Initial range body did not match Content-Range");
+  }
+
+  const rangeTransport = new FileVisorRangeTransport(
+    totalLength, initialData, firstResponse.headers.get("ETag")
+  );
   const task = pdfjsLib.getDocument({
-    url: "./document.pdf",
+    range: rangeTransport,
+    length: totalLength,
     disableStream: true,
     disableAutoFetch: true,
     rangeChunkSize: 65536
