@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from ..contracts import safe_locator
+
 
 @dataclass(frozen=True)
 class FileVisorDataGround:
@@ -87,11 +89,13 @@ def build_data_ground(
 
     source_start = observation.start + window_offset
     source_end = source_start + selected_length - 1
+    safe_source_locator, source_locator_digest = safe_locator(descriptor.locator)
     provenance = {
         "source_id": descriptor.source_id,
         "revision_id": descriptor.revision_id,
         "revision_strength": descriptor.revision_strength,
-        "source_locator": descriptor.locator,
+        "source_locator": safe_source_locator,
+        "source_locator_sha256": source_locator_digest,
         "source_total_length": observation.total_length,
         "source_observation_scope": observation.scope,
         "source_observation_start": observation.start,
