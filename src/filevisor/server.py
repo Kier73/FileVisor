@@ -125,6 +125,7 @@ class LocalPDFRangeServer(ThreadingHTTPServer):
         if host != "127.0.0.1":
             raise PolicyError("The local viewer gateway must bind to 127.0.0.1")
         self.source = source
+        self.source_size = source.cached_descriptor.size if source.cached_descriptor else None
         self.token = secrets.token_urlsafe(24)
         super().__init__((host, port), _RequestHandler)
         self.viewer_url = f"http://127.0.0.1:{self.server_address[1]}/{self.token}/"
@@ -178,7 +179,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
     def _descriptor_for_head(self):
         source = self.server.source
         if source.cached_descriptor is None or source.range_read_count == 0:
-            source.read_range(0, 1)
+            initial = source.read_range(0, 1)
+            self.server.source_size = initial.total_length
         descriptor = source.describe()
         if descriptor.revision_strength == "unknown":
             raise PolicyError("PDF range viewing requires a source revision validator")
@@ -201,7 +203,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self._send_common_headers()
             self.send_header("Content-Type", descriptor.media_type or "application/pdf")
-            self.send_header("Content-Length", str(descriptor.size or 0))
+            size = descriptor.size if descriptor.size is not None else self.server.source_size
+            self.send_header("Content-Length", str(size or 0))
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("ETag", self._client_etag(descriptor))
             self.send_header("Content-Disposition", 'inline; filename="remote.pdf"')
@@ -255,6 +258,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if_range = self.headers.get("If-Range")
         try:
             observation = self.server.source.read_range(start, end - start + 1)
+            self.server.source_size = observation.total_length
             descriptor = self.server.source.describe()
             if descriptor.revision_strength == "unknown":
                 raise PolicyError("PDF range viewing requires a source revision validator")
@@ -275,7 +279,11 @@ class _RequestHandler(BaseHTTPRequestHandler):
             self.wfile.write(body)
         except RangeNotSatisfiable:
             descriptor = self.server.source.cached_descriptor
-            total = descriptor.size if descriptor else "*"
+            total = (
+                descriptor.size if descriptor and descriptor.size is not None
+                else self.server.source_size if self.server.source_size is not None
+                else "*"
+            )
             self._send_error_json(
                 416, "Requested byte range is not satisfiable",
                 extra={"Content-Range": f"bytes */{total}"},
