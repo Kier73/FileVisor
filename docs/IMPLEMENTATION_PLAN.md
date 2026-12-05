@@ -1,0 +1,227 @@
+# FileVisor implementation plan
+
+**Status:** active construction plan  
+**Plan revision:** 1  
+**Runtime target:** Python 3.11+, standard library first  
+**Product boundary:** local consumer runtime for remotely hosted information
+
+## North star
+
+A consumer supplies a source and an intention. FileVisor identifies the least expensive qualified way to obtain enough evidence, observes only the necessary portion, interprets it without conflating evidence and meaning, and streams a typed result plus a provenance receipt. The source remains hosted elsewhere. Retention is explicit.
+
+The first implementation is deliberately narrower than the long-term vision: a secure, bounded HTTPS range-observation runtime with a testable provider contract. It must be useful independently and must not require VL-64, Structural-Vision, or VL-I to be installed. Optional bridges will translate between contracts after the local contract is tested.
+
+## Architecture invariants
+
+1. **Source identity:** every observation binds to a stable source identifier and a revision claim.
+2. **Evidence identity:** every acquired byte sequence has a digest, exact locator, and observed byte count.
+3. **Scope honesty:** a verified range is not a complete object; metadata is not content; a heuristic is not an exact interpretation.
+4. **Bounded acquisition:** requests, bytes, memory, concurrency, and time have explicit ceilings.
+5. **No implicit retention:** initial runtime is stateless; cache/memory is a later opt-in subsystem.
+6. **No implicit authority:** remote content cannot register operators, execute code, or authorize actions.
+7. **Progressive output:** plan, evidence, result, and receipt are separate events; a consumer can act on useful results before a session is otherwise complete.
+8. **Revision consistency:** a strong ETag is conditionally bound across range requests; weak/unversioned sources are explicitly marked weaker.
+9. **Transport correctness:** only a validated HTTP 206 response with matching Content-Range is accepted as a partial observation.
+10. **Composable contracts:** adapters preserve Structural-Vision and VL-64 identities rather than silently inventing replacements.
+
+## Step-by-step construction
+
+### Phase 0 — Establish a durable project record
+
+**Deliverables**
+- Product README and architecture note.
+- This plan, with phase gates and acceptance criteria.
+- Chronological process log recording source revisions, decisions, tests, and known limitations.
+
+**Acceptance**
+- A new contributor can understand the product boundary, current implementation state, and next experiment without the original conversation.
+
+### Phase 1 — Source and revision contract
+
+**Build**
+- Immutable data models for SourceDescriptor, RevisionPin, RangeObservation, ResourceBudget, and typed observation events.
+- Canonical JSON hashing with domain separation for source, revision, observation, and receipt identities.
+- A transport-independent source protocol so network behavior can be tested without relying on the public Internet.
+
+**Acceptance tests**
+- Stable identities for identical canonical inputs.
+- Different source URLs/revisions produce different identities.
+- Invalid ranges, negative resource limits, malformed digests, and contradictory completeness declarations are refused.
+- Receipt binds source, revision, range, result digest, and resource measurements.
+
+### Phase 2 — HTTPS range provider
+
+**Build**
+- HTTPS-only source admission.
+- Explicit hostname allowlist; reject credentials, fragments, unsupported ports, unsafe host resolution, and unapproved redirects.
+- Bounded HEAD metadata discovery.
+- GET with Range: bytes=start-end.
+- Accept-Encoding: identity so byte coordinates refer to the selected representation.
+- Strong ETag pinning and If-Match on later reads.
+- Strict validation of status, Content-Range, total length, response body length, Content-Length, Content-Encoding, and revision validator.
+- Typed refusal for ignored Range (200), changed revision (412), unsatisfiable range (416), malformed range response, oversized response, and unsupported transport.
+
+**Acceptance tests**
+- Correct 206 range is accepted.
+- Server ignoring Range is refused without accepting the full object as a partial result.
+- Wrong start/end/total, truncated/oversized body, mismatched Content-Length, compressed response, changed ETag, and redirect are refused.
+- Request and response byte budgets are enforced.
+- No test requires a live external host.
+
+**Security note**
+The first implementation must not claim that DNS pre-resolution alone defeats rebinding. Production-grade transport must pin the resolved address used for the socket while retaining TLS hostname verification, or delegate to a transport that guarantees this. Until then, host allowlisting and public-address filtering are defense in depth, not a complete SSRF proof.
+
+### Phase 3 — Observer loop and progressive stream
+
+**Build**
+- Compile a bounded range request into a plan event.
+- Acquire and validate evidence.
+- Emit evidence with source/revision identity, locator, digest, and scope.
+- Emit a result event carrying the actual bytes separately from JSON metadata.
+- Emit an ObservationReceipt with epistemic status and resource measurements.
+- Make the stream consumable incrementally; do not buffer a whole remote object.
+
+**Acceptance**
+- Event order is deterministic: plan → evidence → result → receipt.
+- Result bytes hash to the evidence digest.
+- Receipt can be independently revalidated.
+- Any failure produces a typed refusal and no false success receipt.
+
+### Phase 4 — First consumer surface
+
+**Build**
+- filevisor describe URL --allow-host HOST
+- filevisor read URL --offset N --length N --allow-host HOST
+- JSONL events for scripts and agents; a human-readable summary for terminal use.
+- Localhost API/MCP is considered only after the library interface and security boundary are stable.
+
+**Acceptance**
+- A user can inspect metadata and read a bounded remote interval from a permitted host.
+- CLI never silently writes a complete remote file to disk.
+- Credentials are supplied by a later explicit credential provider, never inherited from ambient browser cookies.
+
+### Phase 5 — Format-aware navigation
+
+Implement adapters as independently testable capabilities, ordered by consumer value and bounded-read behavior:
+
+1. **PDF:** integrate PDF.js in a browser-facing layer or use a suitable local PDF reader; preserve range behavior and expose page/region locators. Do not reimplement PDF parsing.
+2. **Parquet:** use DuckDB HTTPFS / DuckDB-Wasm for metadata, projection, row-group and predicate pushdown. Measure actual range traffic; do not build a second query engine.
+3. **Safetensors:** parse the 8-byte header-length prefix, bounded JSON header, and tensor offset table; acquire only requested tensor slices. Reuse VL-I/VL-64 model-address work.
+4. **JSON:** bounded structural navigation. Do not claim arbitrary JSON paths can be read by byte range without an index or layout map.
+5. **HTML/text:** progressive parsing and targeted regions with explicit scope.
+
+Each adapter must declare:
+- required source capabilities;
+- minimum and maximum bytes/requests;
+- address translation from logical coordinates to physical reads;
+- completeness requirements;
+- output schema and epistemic status;
+- exact source evidence needed to reproduce its output.
+
+### Phase 6 — Contract bridges to the active repositories
+
+**VL-64**
+- Reuse the intention vocabulary and goal-directed realization concepts from experiments/byte_fabric/.
+- Do not import experiment code as a mandatory runtime dependency; it is research-layer code outside the compact vld package.
+- Add a bridge that maps FileVisor source/range observations into the byte-fabric capture envelope and maps qualified goal results back into FileVisor events.
+- Preserve host-installed capability admission. A remote intention cannot register an operator.
+
+**Structural-Vision**
+- Map FileVisor source identity and verified range into the canonical SourceRef scope verified-range.
+- Map parser outputs into versioned RepresentationRef values; preserve interpretation_selected=None when ambiguity remains.
+- Map the requested task to ObserverIntention, resource ceilings to ResourceVector, and the final result to ObservationReceipt.
+- Do not fork canonicalization or digest rules. Add a pinned optional dependency or a thin duck-typed adapter only after verifying the current package API and cross-repository revision.
+
+**VL-I**
+- Reuse hosted model revision pinning, tensor-name/coordinate resolution, and source/model/causal address distinctions.
+- Keep model-family mathematical interpretation out of the generic byte transport.
+
+**In-Formation-Space / E-CPU**
+- Use their implementation-first documentation and evidence-led handoff practices.
+- Defer remote workers, durable execution, and distributed memory until the local observer contract is stable.
+
+**Acceptance**
+- Round-trip fixtures prove that identities, scopes, and resource dimensions survive each bridge.
+- Optional dependencies can be absent without breaking FileVisor core tests.
+
+### Phase 7 — Explicit memory and re-entry
+
+**Build only after stateless mode is correct**
+- Stateless default.
+- Session-bounded ephemeral cache.
+- Optional derived memory (indexes, representations, receipts) distinct from raw payload retention.
+- Persistent payload cache only with explicit opt-in, quota, inspectability, and revision binding.
+- Cache invalidation rules for changed or weakly versioned sources.
+
+**Acceptance**
+- Stateless mode leaves no persistent source bytes.
+- Cache reuse never crosses a source revision boundary without proof.
+- Every retained artifact has source/revision/scope/digest dependencies.
+- A new session can reconstruct only what the retained evidence justifies.
+
+### Phase 8 — Adaptive observation and generated interactables
+
+**Build**
+- Intention compiler and capability catalogue.
+- Candidate observation planner with cost model: bytes, request count, RTT, local compute, remote compute, memory, verification and recovery.
+- Task-relative sufficiency test: stop only when all admitted source states consistent with evidence agree on the requested result (or satisfy an explicit tolerance).
+- Structural-Vision attention/residual proposals as heuristics, never as proof.
+- Generated interactive controls as descriptions of qualified operations. A UI suggestion does not grant action authority; writes require separately admitted capabilities and user authorization.
+
+**Acceptance**
+- A discriminating-observation benchmark shows fewer bytes than a full read without changing the result.
+- Ambiguous evidence remains unresolved or triggers a targeted observation.
+- Partial results display their scope.
+- Generated actions are read-only unless explicitly authorized.
+
+### Phase 9 — Benchmarks, hardening, and release
+
+**Benchmarks**
+- Compare full-download baseline with range/query plans on immutable fixtures.
+- Measure bytes transferred, requests, time-to-first-useful-result, total latency, peak memory, retained bytes, result equality, and provenance correctness.
+- Include cold and warm sessions and a high-latency simulation.
+
+**Adversarial tests**
+- Range ignored; wrong Content-Range; stale ETag; missing/weak validator; redirect; private-address DNS; oversized body; truncated body; compressed body; malformed metadata; concurrent source mutation; parser resource exhaustion.
+
+**Release gate**
+- Reproducible install and test instructions.
+- Security policy and threat model.
+- API and wire schema versioning.
+- At least one end-to-end consumer demonstration and one byte-transfer benchmark.
+- Explicit statement of supported formats and unsupported cases.
+
+## Current execution order
+
+1. Phase 0 — complete.
+2. Phase 1 — implement contracts and deterministic tests.
+3. Phase 2 — implement HTTP range source and hostile-response tests.
+4. Phase 3 — implement observer event stream and receipt verification.
+5. Phase 4 — add CLI and quickstart.
+6. Record results and revise this plan before advancing to format adapters.
+
+## Decision register
+
+| Decision | Current choice | Revisit when |
+|---|---|---|
+| Core language | Python 3.11+, standard library | A measured runtime constraint justifies another implementation |
+| Dependency policy | Zero mandatory runtime dependencies | A format adapter needs a mature parser |
+| Initial transport | HTTPS byte ranges | A provider offers a more efficient typed query stream |
+| Redirects | Refuse in first provider | Per-hop policy and socket-level destination pinning are implemented |
+| Revision consistency | Strong ETag + If-Match where available | Immutable object-version IDs are available from source provider |
+| Cache | None by default | Stateless behavior and invalidation tests pass |
+| First consumer surface | Library + CLI | Core API and policy are stable |
+| First format adapters | PDF.js, DuckDB, Safetensors | Benchmarks change the ordering |
+
+## External standards and precedent
+
+- [RFC 9110 — HTTP Semantics, Range Requests](https://www.rfc-editor.org/rfc/rfc9110.html): Range is optional; clients must distinguish partial responses and cannot assume Accept-Ranges guarantees future 206 responses.
+- [DuckDB HTTP(S) support](https://duckdb.org/docs/lts/core_extensions/httpfs/https): Parquet projection and metadata can avoid downloading unrelated data; CSV commonly requires full transfer.
+- [DuckDB Parquet reader](https://duckdb.org/docs/data/parquet): projection/filter pushdown and row/page pruning.
+- [PDF.js API](https://mozilla.github.io/pdf.js/api/draft/module-pdfjsLib.html): range loading, streaming, and prefetch are separate controls.
+- [VL-64 Generic Byte Fabric](https://github.com/Kier73/VL-64/tree/main/experiments/byte_fabric): intention → source capability → bounded bytes → Ground → qualified operation → receipt.
+- [Structural-Vision canonical contracts](https://github.com/Kier73/Structural-Vision/blob/main/docs/contracts.md): SourceRef, RepresentationRef, GroundSpec, ObserverIntention, ResourceVector, RealizerSpec, ObservationReceipt.
+- [Structural-Vision DataGround](https://github.com/Kier73/Structural-Vision/blob/main/docs/data-ground.md): exact source-linked bounded byte windows and declared interpretations.
+- [VL-I hosted model addressing](https://github.com/Kier73/VL-I/blob/main/docs/ADDRESSABLE_HOSTED_MODELS.md): pinned remote model/tensor coordinates and bounded reads.
+- [E-CPU implementation-first documentation](https://github.com/Kier73/E-CPU/blob/main/docs/IMPLEMENTATION_FIRST_DOCUMENTATION.md): reconstructable contracts, source-backed evidence, and falsifiable next steps.
+
