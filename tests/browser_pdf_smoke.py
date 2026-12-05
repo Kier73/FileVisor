@@ -74,6 +74,7 @@ def main():
                 raise RuntimeError("PDF.js viewer failed: " + first_status)
             total_pages = int(page.locator("#pages").inner_text().split("/")[-1])
 
+            second_status = None
             if total_pages > 1:
                 page.locator("#next").click()
                 page.wait_for_selector(
@@ -82,6 +83,7 @@ def main():
                 )
                 if page.locator("#status").get_attribute("data-state") != "rendered":
                     raise RuntimeError("PDF.js page navigation failed: " + page.locator("#status").inner_text())
+                second_status = page.locator("#status").inner_text()
 
             descriptor = source.describe()
             time.sleep(0.25)
@@ -109,6 +111,8 @@ def main():
             "browser_response_statuses": [item["status"] for item in browser_responses],
             "pages": total_pages,
             "first_page_status": first_status,
+            "second_page_status": second_status,
+            "page_navigation_verified": total_pages < 2 or second_status == "Page 2 rendered",
             "partial_observation": True,
             "bytes_saved": descriptor.size - source.bytes_transferred,
         }, sort_keys=True, indent=2))
