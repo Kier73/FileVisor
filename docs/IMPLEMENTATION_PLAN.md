@@ -95,14 +95,17 @@ The implementation now resolves the allowlisted host, rejects non-public address
 - filevisor inspect URL --offset N --length N --allow-host HOST, with optional explicit E-CPU lens selection; candidate survey does not select meaning.
 - filevisor serve-pdf URL --allow-host HOST, exposing one pre-admitted source through a tokenized, read-only 127.0.0.1 range gateway.
 - JSONL events and receipts for scripts/agents; browser PDF.js consumer surface for page navigation.
+- Authenticated loopback NDJSON Observation API (filevisor serve) with one bounded POST /v1/observe operation, static upstream allowlist, per-request budgets, and stateless result streaming.
 - The PDF.js viewer uses PDFDataRangeTransport so every document request is an explicit range; no full-body fallback is admitted.
-- A generic MCP server and multi-source local API remain deferred until the current single-source boundary is stable.
+- Generic MCP transport, multi-source registry, and cross-request session memory remain deferred.
 
 **Acceptance**
 - A user can inspect metadata and read a bounded remote interval from a permitted host.
 - A user can survey candidate interpretations of one bounded window and explicitly request a typed lens.
 - A user can navigate a remote PDF through a loopback-only browser viewer.
-- CLI and viewer never silently write a complete remote file to disk.
+- A local application can submit an authenticated observation intention and receive plan/evidence/result/receipt NDJSON events.
+- The API refuses non-loopback binding, unapproved origins, missing bearer authentication, unsupported memory modes, and over-budget ranges.
+- CLI, API, and viewer never silently write a complete remote file to disk.
 - Credentials are supplied by a later explicit credential provider, never inherited from ambient browser cookies.
 - The browser gateway refuses unversioned sources for multi-range sessions and enforces Host/Origin, range, request, memory, and cumulative-byte policies.
 
@@ -213,7 +216,7 @@ Each adapter must declare:
 2. Phase 1 — implemented: immutable source, revision, range, resource-budget, event, and receipt contracts; deterministic identity and receipt tests.
 3. Phase 2 — implemented and live-smoke-tested: HTTPS admission, explicit host allowlisting, public-address filtering, socket-level IP pinning with TLS hostname verification, redirect refusal, strict range validation, strong ETag consistency, weak-validator checks, cumulative byte/request/memory/time ceilings, and refusal of multi-range use when no revision validator exists.
 4. Phase 3 — implemented and tested: range-first bootstrap, progressive plan/evidence/result/receipt event stream, receipt self-verification, and exact distinction between verified subrange and complete-object observation.
-5. Phase 4 — implemented prototype: JSONL CLI (describe/read/inspect), tokenized read-only loopback PDF gateway, and PDF.js custom PDFDataRangeTransport. The viewer requests an explicit initial 64 KiB range and translates subsequent PDF.js ranges through the same FileVisor provider. Real Chromium navigation through page 2 passes without any full-body GET.
+5. Phase 4 — implemented prototype: JSONL CLI (describe/read/inspect), authenticated stateless loopback NDJSON Observation API, tokenized read-only loopback PDF gateway, and PDF.js custom PDFDataRangeTransport. The viewer requests an explicit initial 64 KiB range and translates subsequent PDF.js ranges through the same FileVisor provider. Real Chromium navigation through page 2 passes without any full-body GET.
 6. Phase 6 — ecosystem bridges implemented: VL-64 Generic Byte Fabric capture/Ground; Structural-Vision canonical source/intention/receipt; E-CPU DataGround candidate lenses and optional page-backed observation-window retention; VL-I qualified pretrained shard-range host composed with VL-64 navigation and E-CPU retained range memory. CI pins all four upstream repositories.
 7. Benchmark milestone — complete for one immutable public fixture: 64/8,920 response-body bytes, 99.2825% reduction, one request versus one request, identical prefix digest. A prior two-request design measured worse latency; range-first removed the extra round trip. See docs/BENCHMARKS.md.
 8. Core verification — 51 tests are discovered: 43 core tests pass and 8 optional cross-repository tests skip when their checkouts or optional dependencies are absent. The separate pinned integration suite passes eight tests across VL-64, Structural-Vision, E-CPU, VL-I, and DuckDB/fsspec. Live HTTPS smoke and range benchmark pass. Real Chromium PDF.js page-1/page-2 navigation passes with nine explicit range GETs, all 206, transferring 609,093 of 674,629 bytes for the pinned fixture. DuckDB Parquet query passes with five explicit ranges, transferring 196,671 of 27,614,019 bytes (99.288% reduction) and preserving one receipt per range. Latest full green CI: [47567639002](https://github.com/Kier73/FileVisor/actions/runs/47567639002). See docs/BENCHMARKS.md and docs/PROCESS_LOG.md.
