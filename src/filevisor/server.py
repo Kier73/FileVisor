@@ -67,6 +67,8 @@ async function renderPage(number) {
   rendering = true;
   const pageNumber = Math.max(1, Math.min(pdf.numPages, number));
   pageInput.value = String(pageNumber);
+  status.dataset.state = "loading";
+  status.dataset.page = String(pageNumber);
   status.textContent = "Observing page " + pageNumber + "…";
   try {
     const page = await pdf.getPage(pageNumber);
@@ -77,8 +79,10 @@ async function renderPage(number) {
     previous.disabled = pageNumber <= 1;
     next.disabled = pageNumber >= pdf.numPages;
     status.textContent = "Page " + pageNumber + " rendered";
+    status.dataset.state = "rendered";
   } catch (error) {
     status.textContent = "Page observation failed: " + error.message;
+    status.dataset.state = "error";
   } finally {
     rendering = false;
   }
@@ -104,6 +108,7 @@ try {
   await renderPage(1);
 } catch (error) {
   status.textContent = "Unable to open remote PDF: " + error.message;
+  status.dataset.state = "error";
 }
 
 previous.addEventListener("click", () => renderPage(Number(pageInput.value) - 1));
