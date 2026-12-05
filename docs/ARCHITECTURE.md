@@ -199,6 +199,7 @@ The first runtime slice is implemented as follows:
 | Structural-Vision canonical-contract bridge | src/filevisor/integrations/structural_vision.py |
 | E-CPU candidate DataGround and optional page-store bridge | src/filevisor/integrations/ecpu.py |
 | VL-I qualified pretrained shard-range host | src/filevisor/integrations/vli.py |
+| DuckDB/fsspec Parquet range filesystem | src/filevisor/integrations/duckdb.py |
 | Core and integration tests | tests/test_core.py, tests/test_integrations.py |
 
 The bridge tests check the actual pinned upstream implementations rather than a copied contract. Current CI pins Structural-Vision commit f46aa6ce1d17ea81d80d689d2b57f06b4b10d05c, VL-64 commit e3242bcf5cb51bd54b3b195f4b2148128169380d, E-CPU commit 32e7e84db8123277b5df2d7d567cbbdccdf4f8c6, and VL-I commit 9ccd0efa3037da6f5709ffd0865a517a2f3c9a65. This pin is deliberate: integration behavior must not silently drift when an upstream main branch changes.
