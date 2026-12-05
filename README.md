@@ -132,6 +132,22 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 
 The core intentionally has no mandatory runtime dependencies. Optional integration bridges live under src/filevisor/integrations/ and are activated only when the corresponding research repository is available in the Python environment.
 
+## Current implementation status
+
+The first executable slice now exists under src/filevisor/:
+
+- immutable source/revision/range/receipt contracts;
+- HTTPS-only, hostname-allowlisted range acquisition with DNS-to-socket IP pinning and TLS hostname verification;
+- strong ETag + If-Match consistency where available;
+- strict 206 / Content-Range validation and refusal of redirects or ignored Range requests;
+- progressive plan, evidence, result and receipt events;
+- JSONL CLI;
+- optional bridges tested against pinned VL-64 and Structural-Vision source revisions.
+
+The current CI has separate core and cross-repository bridge jobs. The core test suite uses deterministic fake HTTP responses; it does not yet claim a live external HTTP integration benchmark. PDF, Parquet, Safetensors, adaptive observation, and memory remain later phases.
+
+See the [implementation plan](docs/IMPLEMENTATION_PLAN.md), [process log](docs/PROCESS_LOG.md), and [security model](docs/SECURITY.md) for the exact state and limitations.
+
 ## First milestone
 
 Build a small, testable vertical slice:
