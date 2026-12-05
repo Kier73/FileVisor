@@ -1,0 +1,46 @@
+"""Minimal JSONL command-line client."""
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import sys
+
+from .http_range import RemoteHTTPSource
+from .observer import observe_range
+
+
+def _emit(value):
+    print(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False))
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="filevisor")
+    commands = parser.add_subparsers(dest="command", required=True)
+    describe = commands.add_parser("describe", help="inspect remote metadata")
+    describe.add_argument("url")
+    describe.add_argument("--allow-host", action="append", required=True)
+    read = commands.add_parser("read", help="observe one bounded byte interval")
+    read.add_argument("url")
+    read.add_argument("--offset", type=int, required=True)
+    read.add_argument("--length", type=int, required=True)
+    read.add_argument("--allow-host", action="append", required=True)
+    args = parser.parse_args(argv)
+    try:
+        source = RemoteHTTPSource(args.url, allowed_hosts=set(args.allow_host))
+        if args.command == "describe":
+            _emit({"kind": "source", "payload": source.describe().to_dict()})
+            return 0
+        for event in observe_range(source, args.offset, args.length):
+            item = event.to_dict()
+            if event.data is not None:
+                item["payload"]["data_base64"] = base64.b64encode(event.data).decode("ascii")
+            _emit(item)
+        return 0
+    except Exception as exc:
+        _emit({"kind": "refusal", "error": type(exc).__name__, "message": str(exc)})
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
