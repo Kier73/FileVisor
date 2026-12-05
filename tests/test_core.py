@@ -246,5 +246,34 @@ class HTTPRangeTests(unittest.TestCase):
         self.assertEqual(captured["total_bytes"], 10)
         self.assertEqual(captured["transport"]["range_start"], 2)
 
+
+    def test_pinned_https_connection_uses_ip_and_original_tls_hostname(self):
+        from unittest.mock import patch
+        from filevisor.http_range import _PinnedHTTPSConnection
+        fake_socket = object()
+        calls = {}
+        class FakeContext:
+            def wrap_socket(self, sock, server_hostname):
+                calls["wrap"] = (sock, server_hostname)
+                return "tls-socket"
+        connection = _PinnedHTTPSConnection("example.org", 443, "93.184.216.34", 5)
+        connection._context = FakeContext()
+        with patch("filevisor.http_range.socket.create_connection", return_value=fake_socket) as connect:
+            connection.connect()
+        connect.assert_called_once_with(("93.184.216.34", 443), 5)
+        self.assertEqual(calls["wrap"], (fake_socket, "example.org"))
+        self.assertEqual(connection.sock, "tls-socket")
+        connection.close()
+
+    def test_content_length_mismatch_is_refused(self):
+        client = source(head(), partial(extra={"content-length": "99"}))
+        with self.assertRaises(ProtocolError):
+            client.read_range(2, 4)
+
+    def test_missing_content_range_is_refused(self):
+        client = source(head(), HTTPResponse(206, {"content-length": "4", "etag": '"v1"'}, b"cdef"))
+        with self.assertRaises(ProtocolError):
+            client.read_range(2, 4)
+
 if __name__ == "__main__":
     unittest.main()
