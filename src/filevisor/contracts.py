@@ -185,6 +185,7 @@ class ObservationReceipt:
         locator: Mapping[str, int], result_digest: str,
         epistemic_status: str, evidence_scope: str,
         resources: Mapping[str, int],
+        revision_strength: str = "unknown",
     ) -> "ObservationReceipt":
         payload = {
             "source_id": source_id, "revision_id": revision_id,
@@ -194,6 +195,10 @@ class ObservationReceipt:
             "revision_strength": revision_strength,
         }
         return cls(**payload, receipt_digest=digest("filevisor.receipt.v1", payload))
+
+    def __post_init__(self) -> None:
+        if self.revision_strength not in ("strong", "weak", "unknown"):
+            raise ValueError("Invalid receipt revision strength")
 
     def verify(self) -> bool:
         payload = {
