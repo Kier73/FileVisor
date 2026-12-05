@@ -272,3 +272,53 @@ Rather than weakening the gateway or allowing an unbounded GET, the viewer was c
 
 This is a better product boundary: PDF.js receives an explicit range transport rather than controlling the network policy. The gateway never needs to serve a full-body fallback. The custom transport and browser rerun are in the current CI sequence. The latest core and integration jobs pass; the browser job is still running.
 
+
+## 2026-12-05 — Session 006: first real-browser end-to-end success
+
+### Browser result
+
+The custom PDFDataRangeTransport completed a real Chromium test against the pinned 23-page Mozilla PDF.js fixture:
+
+- Fixture size: 674,629 bytes.
+- Page 1 rendered and page 2 navigation rendered.
+- Nine browser document GETs.
+- All nine GETs carried explicit Range headers.
+- All nine local responses were HTTP 206.
+- Remote response-body bytes: 609,093.
+- Bytes not transferred: 65,536 (approximately 9.714%).
+- Full-body GETs: zero.
+
+The exact ranges and caveats are in docs/BENCHMARKS.md. This is now a real consumer-path demonstration, not merely a mocked transport test.
+
+### Browser integration corrections
+
+The sequence of browser tests exposed and resolved three separate issues:
+
+1. PDF.js's default URL transport issued an unbounded GET. The gateway correctly refused it. The viewer now supplies PDFDataRangeTransport and explicitly maps every request to a byte Range.
+2. An early browser test used Playwright wait_for_function, which violates the viewer's restrictive CSP. The test now waits on DOM state attributes; the viewer logic is served as a same-origin viewer.js module, and script-src does not allow unsafe-inline.
+3. A JavaScript Content-Range regex was over-escaped during source generation. The browser test caught the syntax error; the regex now uses the correct single escapes and validates exact start, end, total, and body length.
+
+The loopback gateway also forces application/pdf rather than forwarding untrusted remote MIME metadata, preventing a remote text/html response from becoming active HTML on the local origin.
+
+### Full CI verification
+
+Run [47565663852](https://github.com/Kier73/FileVisor/actions/runs/47565663852) passed all four jobs:
+
+- Core suite: 47 tests passed; five optional upstream integration tests are skipped when the checkouts are not present.
+- Pinned upstream integration suite: 5 tests passed.
+- Live HTTPS range smoke and range-vs-full benchmark: passed.
+- Chromium PDF.js browser test: passed.
+
+### What this establishes
+
+FileVisor can now present a hosted PDF as a local, same-origin, read-only range resource to a real browser parser. The source remains remote; the browser receives the initial range and subsequent ranges required for navigation. Source revision checks, transfer budgets, and provenance remain in FileVisor rather than being delegated to PDF.js.
+
+This is the first end-to-end consumer utility and a validated vertical slice of the broader virtual information interface.
+
+### Next frontier
+
+1. Re-run the browser test with explicit page-two status in the emitted benchmark record.
+2. Bundle the pinned PDF.js API and worker locally for reproducible offline viewer startup.
+3. Add a second document fixture with a different PDF object layout and compare observation costs.
+4. Start the Parquet/DuckDB query-pushdown benchmark.
+5. Extend the E-CPU candidate-lens bridge into source-grounded generated UI schemas, keeping capability/authorization separate from interpretation.
