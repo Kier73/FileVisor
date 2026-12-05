@@ -146,6 +146,14 @@ class RemoteHTTPSource:
             raise PolicyError("Response exceeded byte budget")
         return response
 
+    @property
+    def cached_descriptor(self) -> SourceDescriptor | None:
+        return self._descriptor
+
+    @property
+    def range_read_count(self) -> int:
+        return self._range_read_count
+
     def _descriptor_from_metadata(
         self, *, size: int | None, headers: dict[str, str],
         range_advertised: bool,
