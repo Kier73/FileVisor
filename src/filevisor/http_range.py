@@ -146,6 +146,34 @@ class RemoteHTTPSource:
             raise PolicyError("Response exceeded byte budget")
         return response
 
+    def _descriptor_from_metadata(
+        self, *, size: int | None, headers: dict[str, str],
+        range_advertised: bool,
+    ) -> SourceDescriptor:
+        etag = headers.get("etag")
+        last_modified = headers.get("last-modified")
+        strong = bool(etag and not etag.startswith("W/"))
+        strength = "strong" if strong else ("weak" if etag or last_modified else "unknown")
+        revision_payload = {
+            "etag": etag, "last_modified": last_modified, "size": size,
+        }
+        if strength == "unknown":
+            # No validator exists: make this discovery identity session-local
+            # rather than implying equal-sized objects are one revision.
+            revision_payload["observation_nonce"] = uuid.uuid4().hex
+        revision_id = digest("filevisor.revision.v1", revision_payload)
+        return SourceDescriptor(
+            source_id=source_identity(self.url),
+            locator=safe_source_locator(self.url),
+            size=size,
+            media_type=headers.get("content-type"),
+            etag=etag,
+            last_modified=last_modified,
+            range_advertised=range_advertised,
+            revision_id=revision_id,
+            revision_strength=strength,
+        )
+
     def describe(self) -> SourceDescriptor:
         if self._descriptor is not None:
             return self._descriptor
@@ -162,28 +190,9 @@ class RemoteHTTPSource:
         if raw_size is not None and not re.fullmatch(r"\d+", raw_size):
             raise ProtocolError("Invalid Content-Length metadata")
         size = int(raw_size) if raw_size is not None else None
-        etag = response.headers.get("etag")
-        last_modified = response.headers.get("last-modified")
-        strong = bool(etag and not etag.startswith("W/"))
-        strength = "strong" if strong else ("weak" if etag or last_modified else "unknown")
-        revision_payload = {
-            "etag": etag, "last_modified": last_modified, "size": size,
-        }
-        if strength == "unknown":
-            # No validator exists: make this discovery identity session-local
-            # rather than implying that equal-sized future objects are one revision.
-            revision_payload["observation_nonce"] = uuid.uuid4().hex
-        revision_id = digest("filevisor.revision.v1", revision_payload)
-        self._descriptor = SourceDescriptor(
-            source_id=source_identity(self.url),
-            locator=safe_source_locator(self.url),
-            size=size,
-            media_type=response.headers.get("content-type"),
-            etag=etag,
-            last_modified=last_modified,
+        self._descriptor = self._descriptor_from_metadata(
+            size=size, headers=response.headers,
             range_advertised="bytes" in response.headers.get("accept-ranges", "").lower(),
-            revision_id=revision_id,
-            revision_strength=strength,
         )
         return self._descriptor
 
@@ -194,15 +203,25 @@ class RemoteHTTPSource:
             raise ValueError("Range length must be a positive integer")
         if length > self.budget.max_bytes or length > self.budget.max_memory_bytes:
             raise PolicyError("Requested range exceeds byte or memory budget")
-        descriptor = self.describe()
-        expected_pin = RevisionPin.from_descriptor(descriptor)
-        pin = pin or expected_pin
-        if pin != expected_pin:
-            raise SourceChangedError("Revision pin does not exactly match the discovered source revision")
-        if pin.strength == "unknown" and self._range_read_count:
-            raise SourceChangedError("A source without revision validators permits only one range read per source session")
-        if pin.size is not None and start >= pin.size:
-            raise RangeNotSatisfiable("Requested offset is beyond end of source")
+
+        # The common read path is range-first: the 206 response itself supplies
+        # total length and revision metadata. This avoids an extra HEAD round trip.
+        # An explicit prior describe() remains supported and enables preconditioned
+        # reads against the discovered revision.
+        descriptor = self._descriptor
+        if descriptor is None:
+            if pin is not None:
+                raise SourceChangedError("Cannot supply a revision pin before source discovery")
+        else:
+            expected_pin = RevisionPin.from_descriptor(descriptor)
+            pin = pin or expected_pin
+            if pin != expected_pin:
+                raise SourceChangedError("Revision pin does not exactly match the discovered source revision")
+            if pin.strength == "unknown" and self._range_read_count:
+                raise SourceChangedError("A source without revision validators permits only one range read per source session")
+            if pin.size is not None and start >= pin.size:
+                raise RangeNotSatisfiable("Requested offset is beyond end of source")
+
         end = start + length - 1
         headers = {
             "User-Agent": "FileVisor/0.1",
@@ -210,7 +229,7 @@ class RemoteHTTPSource:
             "Accept-Encoding": "identity",
             "Range": f"bytes={start}-{end}",
         }
-        if pin.strength == "strong" and pin.etag:
+        if pin is not None and pin.strength == "strong" and pin.etag:
             headers["If-Match"] = pin.etag
         response = self._request("GET", headers, length)
         if response.status == 412:
@@ -231,7 +250,7 @@ class RemoteHTTPSource:
         expected_end = min(end, total - 1)
         if actual_end != expected_end:
             raise ProtocolError("Content-Range does not cover the requested interval")
-        if pin.size is not None and total != pin.size:
+        if descriptor is not None and pin.size is not None and total != pin.size:
             raise SourceChangedError("Remote total length changed after revision pin")
         expected_length = actual_end - actual_start + 1
         if len(response.body) != expected_length:
@@ -241,6 +260,14 @@ class RemoteHTTPSource:
             not re.fullmatch(r"\d+", declared_length) or int(declared_length) != expected_length
         ):
             raise ProtocolError("Content-Length does not match range body")
+
+        if descriptor is None:
+            descriptor = self._descriptor_from_metadata(
+                size=total, headers=response.headers, range_advertised=True,
+            )
+            self._descriptor = descriptor
+            pin = RevisionPin.from_descriptor(descriptor)
+
         response_etag = response.headers.get("etag")
         response_last_modified = response.headers.get("last-modified")
         if pin.strength == "strong" and response_etag != pin.etag:
@@ -250,8 +277,11 @@ class RemoteHTTPSource:
                 raise SourceChangedError("Range response ETag differs from weak ETag observed during discovery")
             if pin.last_modified is not None and response_last_modified != pin.last_modified:
                 raise SourceChangedError("Range response Last-Modified differs from discovery metadata")
-        if pin.strength == "unknown" and (response_etag is not None or response_last_modified is not None):
+        if descriptor is not None and pin.strength == "unknown" and (
+            response_etag is not None or response_last_modified is not None
+        ):
             raise SourceChangedError("Revision metadata appeared after an unversioned discovery")
+
         observation = RangeObservation(
             source_id=descriptor.source_id,
             revision_id=descriptor.revision_id,
