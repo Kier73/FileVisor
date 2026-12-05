@@ -431,3 +431,39 @@ The pinned integration suite now passes 7/7 tests. The VL-I bridge diagnostic re
 
 The core-only suite exposed one more optional-dependency edge: the standalone VL-I host-budget test also imports the VL-64 index admission module. It is now skipped when that upstream checkout is absent, just like the full VL-I bridge test. The next CI run will verify the corrected core-only behavior.
 
+
+## 2026-12-05 — Session 009: DuckDB Parquet reads through FileVisor
+
+### Precedent and integration choice
+
+DuckDB's Python client officially accepts registered fsspec filesystems. This gives FileVisor a way to expose its own source policy to a mature Parquet reader without using DuckDB HTTPFS directly (which would make its own network requests outside FileVisor's pinned transport).
+
+The chosen path is a read-only fsspec filesystem whose file objects map seek/read calls to RemoteHTTPSource ranges.
+
+### Implemented
+
+Added src/filevisor/integrations/duckdb.py:
+
+- Optional fsspec dependency, imported lazily.
+- filevisor:// logical paths mapped to caller-registered RemoteHTTPSource instances.
+- A one-byte range bootstrap discovers size and source revision without an extra HEAD.
+- Read-only AbstractBufferedFile with 65,536-byte blocks and cache_type=none.
+- Every fsspec read calls RemoteHTTPSource.read_range; no full-file cache or HTTP bypass.
+- Random-access queries require a strong source revision validator.
+- Writes are refused.
+- Added the optional pip extra filevisor[duckdb], keeping DuckDB/fsspec out of the core dependency set.
+
+Added docs/PARQUET_QUERY.md and registered the optional dependency in the ecosystem CI job.
+
+### Integration test
+
+The new DuckDB integration test generates a deterministic 100,000-row, multi-row-group Parquet fixture with a large unprojected payload column. It runs a filtered aggregate over filevisor://fixture.parquet through the custom fsspec filesystem and a fake HTTP range transport.
+
+The test asserts the exact aggregate result, strong source revision, and that total response-body bytes stay below both the complete file size and a 4 MiB cumulative budget. It also verifies that all transport requests are explicit ranges.
+
+CI run 47566909901 is currently exercising the new test. The measured range reduction will be recorded in docs/BENCHMARKS.md once the run completes.
+
+### Design boundary
+
+DuckDB remains the query planner and Parquet decoder. FileVisor owns source identity, revision pinning, range admission, budgets, and evidence. This is a local query engine over remote bytes, not remote SQL execution at the storage host. The adapter is intentionally optional and read-only.
+
