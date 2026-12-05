@@ -49,8 +49,8 @@ def main():
             }) if response.url == resource_url else None)
 
             page.goto(server.viewer_url, wait_until="domcontentloaded", timeout=60_000)
-            page.wait_for_function(
-                "document.getElementById('status').textContent.includes('rendered')",
+            page.wait_for_selector(
+                "#status[data-state='rendered']",
                 timeout=90_000,
             )
             first_status = page.locator("#status").inner_text()
@@ -58,8 +58,8 @@ def main():
 
             if total_pages > 1:
                 page.locator("#next").click()
-                page.wait_for_function(
-                    "document.getElementById('status').textContent.includes('Page 2 rendered')",
+                page.wait_for_selector(
+                    "#status[data-page='2'][data-state='rendered']",
                     timeout=60_000,
                 )
 
