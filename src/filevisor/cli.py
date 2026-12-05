@@ -31,8 +31,54 @@ def main(argv=None) -> int:
     serve_pdf.add_argument("--port", type=int, default=0)
     serve_pdf.add_argument("--max-total-bytes", type=int, default=64 * 1024 * 1024)
     serve_pdf.add_argument("--max-requests", type=int, default=256)
+    inspect = commands.add_parser("inspect", help="survey exact candidate interpretations of a bounded remote byte window")
+    inspect.add_argument("url")
+    inspect.add_argument("--offset", type=int, required=True)
+    inspect.add_argument("--length", type=int, required=True)
+    inspect.add_argument("--allow-host", action="append", required=True)
+    inspect.add_argument("--lens", choices=("opaque", "uint-be", "uint-le", "utf8", "json", "ipv4-datagram"))
     args = parser.parse_args(argv)
     try:
+        if args.command == "inspect":
+            from .integrations.ecpu import build_data_ground
+            from .contracts import ObservationReceipt
+            source = RemoteHTTPSource(args.url, allowed_hosts=set(args.allow_host))
+            observation = source.read_range(args.offset, args.length)
+            descriptor = source.describe()
+            adapter = build_data_ground(observation, descriptor)
+            result = adapter.candidate_views()
+            selected = None
+            verified = None
+            if args.lens:
+                claim = adapter.interpret(args.lens)
+                selected = claim.to_dict()
+                verified = adapter.verify_interpretation(claim)
+            receipt = ObservationReceipt.create(
+                source_id=descriptor.source_id,
+                revision_id=descriptor.revision_id,
+                locator={"start": observation.start, "end": observation.end},
+                result_digest=observation.content_digest,
+                epistemic_status="exact",
+                evidence_scope=observation.scope,
+                revision_strength=descriptor.revision_strength,
+                resources={
+                    "bytes_read": observation.bytes_transferred,
+                    "bytes_transferred": source.bytes_transferred,
+                    "requests": source.request_count,
+                    "memory_peak_estimate": len(observation.data),
+                },
+            )
+            _emit({
+                "kind": "candidate-interpretations",
+                "source": descriptor.to_dict(),
+                "observation": observation.to_dict(),
+                "candidate_views": result,
+                "interpretation_selected": selected,
+                "interpretation_verified": verified,
+                "receipt": receipt.to_dict(),
+                "retention": "ephemeral-inline",
+            })
+            return 0
         if args.command == "serve-pdf":
             from .server import LocalPDFRangeServer
             budget = ResourceBudget(
