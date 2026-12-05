@@ -202,15 +202,15 @@ Each adapter must declare:
 
 ## Current execution order
 
-1. Phase 0 — complete: product charter, architecture, research, plan, process log, benchmark notes, local viewer guide, and security model are committed.
+1. Phase 0 — complete: product charter, architecture, research, plan, process log, benchmark notes, local viewer guide, classifier guide, and security model are committed.
 2. Phase 1 — implemented: immutable source, revision, range, resource-budget, event, and receipt contracts; deterministic identity and receipt tests.
 3. Phase 2 — implemented and live-smoke-tested: HTTPS admission, explicit host allowlisting, public-address filtering, socket-level IP pinning with TLS hostname verification, redirect refusal, strict range validation, strong ETag consistency, weak-validator checks, cumulative byte/request/memory/time ceilings, and refusal of multi-range use when no revision validator exists.
 4. Phase 3 — implemented and tested: range-first bootstrap, progressive plan/evidence/result/receipt event stream, receipt self-verification, and exact distinction between verified subrange and complete-object observation.
-5. Phase 4 — implemented prototype: JSONL CLI plus tokenized, read-only, loopback-only PDF.js range gateway. The gateway forwards browser Range requests through the same source provider and enforces Host/Origin, revision, request and byte policies.
+5. Phase 4 — implemented prototype: JSONL CLI (describe/read/inspect), tokenized read-only loopback PDF gateway, and PDF.js custom PDFDataRangeTransport. The viewer requests an explicit initial 64 KiB range and translates subsequent PDF.js ranges through the same FileVisor provider.
 6. Phase 6 — ecosystem bridges implemented: VL-64 Generic Byte Fabric capture/Ground; Structural-Vision canonical source/intention/receipt; E-CPU DataGround candidate lenses and optional page-backed retention of selected observation windows. CI pins all three upstream repositories. VL-I remains a documented future model-family adapter.
 7. Benchmark milestone — complete for one immutable public fixture: 64/8,920 response-body bytes, 99.2825% reduction, one request versus one request, identical prefix digest. A prior two-request design measured worse latency; range-first removed the extra round trip. See docs/BENCHMARKS.md.
-8. Core and gateway verification — 43 core tests passed before the E-CPU bridge was added; the upstream integration suite now covers four cross-repository tests (one VL-64, one Structural-Vision, and two E-CPU DataGround tests), pending the next CI run. The live HTTPS smoke and range benchmark pass. Browser-level PDF.js test is being brought online.
-9. Next: add browser automation against a small immutable PDF fixture and verify page navigation causes only bounded Range requests. Then broaden range syntax if PDF.js needs open-ended/suffix requests, package the PDF.js worker locally, and move to a larger Parquet/DuckDB benchmark.
+8. Core verification — 47 core tests passed with five optional cross-repository tests skipped when their checkouts are absent. The separate pinned integration suite passes five tests (VL-64, Structural-Vision, two E-CPU DataGround tests, and inspect CLI). Live HTTPS smoke and range benchmark pass. Browser-level PDF.js test is in progress after replacing the default unbounded URL transport with explicit PDFDataRangeTransport.
+9. Next: finish real-browser page-navigation verification and measure remote bytes against the pinned PDF fixture. Then package PDF.js and its worker locally, add a Parquet/DuckDB query benchmark, and evaluate Safetensors tensor windows.
 
 ## Decision register
 
@@ -222,7 +222,7 @@ Each adapter must declare:
 | Redirects | Refuse in first provider | Per-hop policy and socket-level destination pinning are implemented |
 | Revision consistency | Strong ETag + If-Match where available | Immutable object-version IDs are available from source provider |
 | Cache | None by default | Stateless behavior and invalidation tests pass |
-| First consumer surface | Library + CLI | Core API and policy are stable |
+| First consumer surface | Library + CLI + local PDF viewer prototype | Browser test and packaged viewer are stable |
 | First format adapters | PDF.js, DuckDB, Safetensors | Benchmarks change the ordering |
 
 ## External standards and precedent
