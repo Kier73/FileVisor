@@ -6,17 +6,7 @@ verify against the held observation before an interactable can be emitted.
 from __future__ import annotations
 
 from typing import Any
-from hashlib import sha256
-from urllib.parse import urlsplit, urlunsplit
-
-
-def _safe_locator(value: str) -> tuple[str, str | None]:
-    """Remove query/fragment credentials while preserving a stable digest."""
-    if "://" not in value:
-        return value, None
-    parts = urlsplit(value)
-    safe = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
-    return safe, sha256(value.encode("utf-8")).hexdigest()
+from .contracts import safe_locator
 
 
 _COMPONENTS = {
@@ -39,7 +29,8 @@ def render_interactable(adapter, claim) -> dict[str, Any]:
         lens, ("opaque-view", ("select-byte-range", "copy-bytes"))
     )
     provenance = dict(adapter.provenance)
-    safe_locator, locator_digest = _safe_locator(provenance["source_locator"])
+    safe_source_locator, locator_digest = safe_locator(provenance["source_locator"])
+    locator_digest = provenance.get("source_locator_sha256") or locator_digest
     return {
         "schema": "filevisor.interactable.v1",
         "component": component,
@@ -48,7 +39,7 @@ def render_interactable(adapter, claim) -> dict[str, Any]:
             "source_id": provenance["source_id"],
             "revision_id": provenance["revision_id"],
             "revision_strength": provenance["revision_strength"],
-            "locator": safe_locator,
+            "locator": safe_source_locator,
             "locator_sha256": locator_digest,
             "range": {
                 "start": provenance["window_source_start"],
