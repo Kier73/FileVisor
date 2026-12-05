@@ -65,7 +65,7 @@ rows = connection.execute("""
 """).fetchall()
 ~~~
 
-The caller controls RemoteHTTPSource's resource budget. The default adapter block size is 65,536 bytes; larger block sizes are rejected.
+The caller controls RemoteHTTPSource's resource budget. The default adapter block size is 65,536 bytes; larger block sizes are rejected. If fsspec requests a larger read, the adapter subdivides it into bounded FileVisor ranges. The filesystem retains an ObservationReceipt for each acquired range; inspect filesystem.to_dict() after the query to recover source identities, revision strengths, transfer totals, and evidence receipts.
 
 ## Guarantees and limits
 
