@@ -7,6 +7,7 @@ import json
 import re
 from typing import Any, Mapping
 from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit, urlunsplit
 
 
 class FileVisorError(Exception):
@@ -102,8 +103,10 @@ class SourceDescriptor:
             raise ValueError("Invalid revision identity")
 
     def to_dict(self) -> dict[str, Any]:
+        locator, locator_digest = safe_locator(self.locator)
         return {
-            "source_id": self.source_id, "locator": self.locator,
+            "source_id": self.source_id, "locator": locator,
+            "locator_sha256": locator_digest,
             "size": self.size, "media_type": self.media_type,
             "etag": self.etag, "last_modified": self.last_modified,
             "range_advertised": self.range_advertised,
