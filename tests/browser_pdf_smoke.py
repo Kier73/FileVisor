@@ -68,6 +68,9 @@ def main():
                 raise
             first_status = page.locator("#status").inner_text()
             if page.locator("#status").get_attribute("data-state") != "rendered":
+                print("DOCUMENT REQUESTS:", browser_requests)
+                print("DOCUMENT RESPONSES:", browser_responses)
+                print("REMOTE COUNTERS:", source.request_count, source.bytes_transferred)
                 raise RuntimeError("PDF.js viewer failed: " + first_status)
             total_pages = int(page.locator("#pages").inner_text().split("/")[-1])
 
