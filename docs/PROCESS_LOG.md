@@ -361,3 +361,58 @@ The next CI run will exercise:
 - refusal of a tampered interpretation;
 - inspect CLI JSON serialization.
 
+
+## 2026-12-05 — Session 008: VL-I hosted-model range integration
+
+### Repository discovery
+
+VL-I's pretrained_range_memory.py already composes the VL-64 QualifiedShardNavigator with E-CPU's immutable page-backed range store. It exposes a strict upstream callback contract: the callback must return the exact admitted model/revision/index/shard/byte interval, a qualified original observer identity, payload bytes, digest, and no prior-cache disposition.
+
+This was the missing connection point. FileVisor did not need to invent a model-specific tensor navigator or another memory store.
+
+### Implemented adapter
+
+Added src/filevisor/integrations/vli.py with FileVisorVLIHost:
+
+- Accepts only caller-registered RemoteHTTPSource instances.
+- Requires direct HTTPS URLs on port 443, explicit hostname allowlisting, the exact pinned model revision in the URL path, and the exact index-admitted shard filename.
+- Refuses redirects (the caller must explicitly register a direct source endpoint).
+- Acquires only the requested interval, bounded to 65,536 bytes.
+- Requires a strong ETag-backed FileVisor source revision for multi-range model reads.
+- Returns the exact qualified response expected by VL-I's QualifiedPretrainedRangeMemory.
+- Creates a FileVisor ObservationReceipt for every original range, preserving source ID, source revision ID, model revision, shard, coordinates, total size, digest, scope, and resource costs.
+- Uses a stable observer identity label containing the origin hostname and a hash of the exact registered source URL; the complete FileVisor source/revision identities remain in the adapter's receipt record.
+
+Added docs/MODEL_RANGE_BRIDGE.md with admission rules, composition example, provenance, and limitations.
+
+### End-to-end composition test
+
+Pinned VL-I at 9ccd0efa3037da6f5709ffd0865a517a2f3c9a65 and added it to the optional integration job. The test uses a deterministic synthetic Safetensors shard (not pretrained weights) and composes the actual upstream implementations:
+
+FileVisor RemoteHTTPSource -> FileVisorVLIHost -> VL-I QualifiedPretrainedRangeMemory -> VL-64 QualifiedShardNavigator -> E-CPU page-backed retained ranges.
+
+The first small_numeric_probe obtains the exact shard header and tensor windows through FileVisor. A second identical probe is served from E-CPU retained memory. Assertions prove that FileVisor's request count and transferred bytes do not increase on the second probe, while the VL-I memory metrics report the corresponding retained-range reuse.
+
+The full upstream integration job passed all six tests:
+- VL-64 Byte Fabric capture bridge;
+- Structural-Vision canonical identity/receipt bridge;
+- E-CPU candidate interpretation and explicit page-store retention;
+- E-CPU inspect CLI and verified interactable schema;
+- VL-I qualified model range bridge and retained-memory reuse.
+
+### Test-driven corrections
+
+- First integration run found that the test imported HTTPResponse from contracts rather than http_range; corrected.
+- Second run found an over-escaped raw regex in the fake test transport; corrected to match the actual Range header.
+- The core-only test job correctly skips the optional VL-I bridge when VL-I/VL-64/E-CPU checkouts are absent. This avoids making optional research repositories mandatory runtime dependencies.
+
+### Architectural result
+
+The four-repository model path is now connected without copying their core algorithms:
+- FileVisor owns network admission, source revision pinning, range budgets, and source receipts.
+- VL-64 owns goal-directed shard navigation and qualified range contracts.
+- VL-I owns model/index/tensor interpretation and the pretrained-range memory policy.
+- E-CPU owns content-addressed page retention and local reuse.
+
+Structural-Vision remains the generic observation/provenance layer. Its contracts are already bridged independently.
+
