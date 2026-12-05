@@ -10,7 +10,7 @@
 
 DuckDB can query supported remote files over HTTP. Parquet metadata and HTTP range requests can restrict reads to selected columns and row groups; metadata-only queries can sometimes avoid table-data reads entirely. DuckDB-Wasm combines a virtual filesystem with Arrow-based interchange in the browser.
 
-**FileVisor lesson:** make format-aware query planning a first-class capability. A raw byte-range reader alone is not a query engine.
+**FileVisor lesson:** make format-aware query planning a first-class capability. A raw byte-range reader alone is not a query engine. FileVisor now registers a read-only fsspec filesystem with DuckDB so its Parquet random reads still pass through RemoteHTTPSource, strong revision checks, budgets, and per-range receipts. A synthetic multi-row-group test transfers 196,671 of 27,614,019 bytes for a projected, filtered aggregate.
 
 ### Kerchunk and fsspec reference filesystems
 
