@@ -1,6 +1,6 @@
 # FileVisor
 
-**A consumer-facing navigator for information hosted elsewhere.**
+**A navigator for information hosted elsewhere.**
 
 FileVisor turns a remote resource into an addressable, inspectable, actionable information space without requiring the consumer to download or retain the complete original file.
 
