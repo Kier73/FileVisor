@@ -1,6 +1,9 @@
 """Optional fsspec adapter for querying remote FileVisor sources with DuckDB."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+
 from ..contracts import ObservationReceipt
 
 
@@ -83,18 +86,34 @@ def create_filevisor_filesystem(sources: dict, *, block_size: int = 65_536):
             except KeyError as exc:
                 raise FileNotFoundError(key) from exc
 
-        def info(self, path, **kwargs):
+        def _descriptor(self, path):
             key, source = self._source(path)
             if source.cached_descriptor is None:
                 bootstrap = source.read_range(0, 1)
                 self._record_observation(source, key, bootstrap)
-            descriptor = source.describe()
+            return key, source, source.describe()
+
+        def modified(self, path):
+            _, _, descriptor = self._descriptor(path)
+            if descriptor.last_modified:
+                try:
+                    value = parsedate_to_datetime(descriptor.last_modified)
+                    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+                except (TypeError, ValueError, OverflowError):
+                    pass
+            # Unknown modification time is represented by a stable sentinel;
+            # source_id/revision_id remain the authoritative version identity.
+            return datetime.fromtimestamp(0, timezone.utc)
+
+        def info(self, path, **kwargs):
+            key, source, descriptor = self._descriptor(path)
             if descriptor.size is None:
                 raise IOError("FileVisor source size is unknown")
             return {
                 "name": key,
                 "size": descriptor.size,
                 "type": "file",
+                "mtime": self.modified(key),
                 "source_id": descriptor.source_id,
                 "revision_id": descriptor.revision_id,
                 "revision_strength": descriptor.revision_strength,
