@@ -322,3 +322,42 @@ This is the first end-to-end consumer utility and a validated vertical slice of 
 3. Add a second document fixture with a different PDF object layout and compare observation costs.
 4. Start the Parquet/DuckDB query-pushdown benchmark.
 5. Extend the E-CPU candidate-lens bridge into source-grounded generated UI schemas, keeping capability/authorization separate from interpretation.
+
+## 2026-12-05 — Session 007: first source-grounded interactable schema
+
+### Why this follows the classifier
+
+The E-CPU DataGround adapter can now establish that a specific lens is mathematically admissible and independently re-verify its interpretation. The next step toward the original "concepts into actionable interactables" idea is to translate a verified interpretation into a declarative UI description without generating executable code or granting capabilities.
+
+### Implemented
+
+Added src/filevisor/interactables.py and connected it to filevisor inspect:
+
+- Explicitly selected JSON lens → read-only JSON tree with expand/collapse and JSON-pointer copy controls.
+- UTF-8 → read-only text view.
+- Integer lenses → numeric value view.
+- IPv4 datagram → packet-field view.
+- Opaque bytes → hex view with byte-range selection.
+- Every schema includes original source ID, revision ID/strength, logical locator, source byte coordinates, source scope, parent observation digest, and selected-window digest.
+- Every schema contains operations=[], read_only=true, and authority.granted=false.
+- The schema is emitted only after E-CPU independently verifies the selected interpretation.
+- A tampered interpretation is refused before schema generation.
+
+The inspect CLI now returns candidate survey, optional explicit interpretation, verification result, read-only interactable schema, and FileVisor observation receipt.
+
+### Architectural boundary
+
+This is not yet a rendered user interface and not an action execution system. It is a stable, declarative description that a consumer UI can render. Controls are presentation-only (expand, select, copy); no network write, code execution, or external side effect is available.
+
+Future actionable controls must bind to a separately admitted capability and qualified realizer, with explicit user authorization. Candidate interpretation alone must never grant authority.
+
+### Verification pending
+
+The next CI run will exercise:
+- candidate survey without automatic selection;
+- selected JSON interpretation and independent verification;
+- interactable schema source/evidence preservation;
+- empty operation list and denied authority;
+- refusal of a tampered interpretation;
+- inspect CLI JSON serialization.
+
