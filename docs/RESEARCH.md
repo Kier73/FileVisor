@@ -1,0 +1,127 @@
+# Research precedents and ecosystem fit
+
+## Established precedents
+
+### DuckDB HTTPFS and DuckDB-Wasm
+
+- [HTTPFS overview](https://duckdb.org/docs/stable/core_extensions/httpfs/overview)
+- [HTTP(S) partial reads](https://duckdb.org/docs/preview/core_extensions/httpfs/https)
+- [DuckDB-Wasm](https://duckdb.org/docs/clients/wasm/overview)
+
+DuckDB can query supported remote files over HTTP. Parquet metadata and HTTP range requests can restrict reads to selected columns and row groups; metadata-only queries can sometimes avoid table-data reads entirely. DuckDB-Wasm combines a virtual filesystem with Arrow-based interchange in the browser.
+
+**FileVisor lesson:** make format-aware query planning a first-class capability. A raw byte-range reader alone is not a query engine.
+
+### Kerchunk and fsspec reference filesystems
+
+- [Kerchunk documentation](https://fsspec.github.io/kerchunk/)
+- [Kerchunk tutorial](https://fsspec.github.io/kerchunk/tutorial.html)
+
+Kerchunk maps logical chunks in a virtual dataset to byte ranges and compression metadata in existing files. It can expose legacy scientific formats as virtual chunked datasets without rewriting the original data.
+
+**FileVisor lesson:** separate logical addresses from physical source locations. A compact manifest or index can make a large remote object navigable.
+
+### Zarr
+
+- [Zarr documentation](https://zarr.readthedocs.io/)
+
+Zarr organizes multidimensional data into independently addressable chunks and supports HTTP access patterns.
+
+**FileVisor lesson:** the unit of acquisition should be the format's natural addressable unit, not an arbitrary fixed-size download.
+
+### Apache Arrow Flight
+
+- [Flight protocol](https://arrow.apache.org/docs/format/Flight.html)
+- [Python Flight API](https://arrow.apache.org/docs/python/flight.html)
+
+Arrow Flight provides RPC methods for discovering streams and metadata, then receiving typed Arrow record batches over a network stream. Its exchange method supports bidirectional application-specific streams.
+
+**FileVisor lesson:** when a source can execute or expose a typed stream, use that interface rather than pulling raw files to the client.
+
+### HTTP Range Requests
+
+- [DuckDB's range-dependent remote reads](https://duckdb.org/docs/current/core_extensions/httpfs/s3api)
+
+Range requests are widely useful but conditional. Servers, CDNs, signed URLs, CORS policies, and intermediaries can prevent or alter partial-read behavior.
+
+**FileVisor lesson:** verify every response. Never infer that a partial read succeeded merely because a Range header was sent.
+
+### Model Context Protocol
+
+- [Streamable HTTP transport specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+
+MCP offers a standard way for clients to discover remote tools and resources and exchange structured requests. It is a useful control plane for capabilities and intentions, not a substitute for an efficient bulk-data plane.
+
+**FileVisor lesson:** keep control messages (intent, capability, plan, receipt) distinct from the data plane (range reads, query results, typed streams).
+
+## Existing work in the active repositories
+
+### VL-64
+
+- [Generic Byte Fabric](https://github.com/Kier73/VL-64/blob/main/experiments/byte_fabric/README.md)
+- [Goal-Directed Byte Navigation](https://github.com/Kier73/VL-64/blob/main/docs/GOAL_DIRECTED_BYTE_NAVIGATION.md)
+- [Hosted Model Addresses](https://github.com/Kier73/VL-64/blob/main/docs/HOSTED_MODEL_ADDRESSES.md)
+
+The Generic Byte Fabric already has intention-driven source capability selection, bounded acquisition, typed views, qualified operators, goal-directed navigation, and execution receipts. Hosted model addressing demonstrates a reproducible HTTP range read of a 10,240-byte Qwen embedding row from a pinned multi-gigabyte Safetensors shard.
+
+**Reuse:** intention and goal contracts, byte-source semantics, bounded windows, host capability catalogue, and receipt concepts.
+
+**Gap:** turn the research adapter into a robust consumer-facing remote-source service with strict streaming, cache, and user-facing lifecycle semantics.
+
+### VL-I
+
+- [Addressable Hosted Models](https://github.com/Kier73/VL-I/blob/main/docs/ADDRESSABLE_HOSTED_MODELS.md)
+- [External Architecture Interpreter](https://github.com/Kier73/VL-I/blob/main/docs/EXTERNAL_ARCHITECTURE_INTERPRETER.md)
+- [What a Glance Must Preserve](https://github.com/Kier73/VL-I/blob/main/docs/WHAT_A_GLANCE_MUST_PRESERVE.md)
+
+VL-I separates source addressing, model/tensor interpretation, and causal context. It has executed trained models from external sources using bounded tensor requests, with independent numerical reference checks.
+
+**Reuse:** source/model/causal address distinction, immutable model identity, tensor-coordinate resolution, and the observer-sufficiency stopping criterion.
+
+**Gap:** generalize from model checkpoints to arbitrary consumer data and expose progressive results as a product.
+
+### Structural-Vision
+
+- [Canonical contracts](https://github.com/Kier73/Structural-Vision/blob/main/docs/contracts.md)
+- [DataGround](https://github.com/Kier73/Structural-Vision/blob/main/docs/data-ground.md)
+- [Tensor window streams](https://github.com/Kier73/Structural-Vision/blob/main/docs/tensor-streams.md)
+- [Ecosystem roadmap](https://github.com/Kier73/Structural-Vision/blob/main/docs/ecosystem/roadmap.md)
+
+Structural-Vision has immutable source and representation identities, task-specific intentions, multidimensional resource vectors, evidence-bearing receipts, bounded DataGround windows, and tensor streams that do not concatenate unbounded tensors. Its M2 roadmap explicitly leaves range-based data access unified with provenance as unfinished work.
+
+**Reuse:** source/evidence/representation identities, observer loop, adaptive attention, receipts, and bounded stream semantics.
+
+**Gap:** the remote range acquisition layer and its integration with the canonical provenance contracts.
+
+### In-Formation-Space and E-CPU
+
+- [In-Formation-Space](https://github.com/Kier73/In-Formation-Space)
+- [E-CPU](https://github.com/Kier73/E-CPU)
+
+IFS contains partitioned tensor realization work with independently checked partial outputs. E-CPU supplies the more mature execution authority and distributed worker/fabric direction.
+
+**Reuse later:** partitioned realization and authenticated remote workers, once a single-machine FileVisor path is measured and stable.
+
+## Synthesis
+
+The precedent landscape suggests a layered architecture:
+
+1. **Control plane:** typed intention, capability discovery, plan, policy, receipts.
+2. **Address plane:** logical file/record/tensor/page coordinates mapped to immutable source ranges.
+3. **Acquisition plane:** HTTP ranges, object-store reads, query APIs, or provider streams.
+4. **Interpretation plane:** format adapters and Structural-Vision observations.
+5. **Realization plane:** DuckDB, Arrow, VL-64 operators, VL-I model adapters, or other qualified realizers.
+6. **Presentation plane:** progressive typed outputs, navigation, and optional memory.
+
+No single existing project covers all six. FileVisor should be the product-oriented composition layer, not a competing implementation of every layer.
+
+## Questions for experiments
+
+1. Which formats can produce a useful answer before complete sequential acquisition?
+2. When is source-side query pushdown cheaper than client-side range reads?
+3. How should a provider expose immutable revisions when it has only weak validators?
+4. How should the planner account for round-trip latency versus transferred bytes?
+5. What evidence is sufficient to reuse a cached observation across intentions?
+6. How should a partial result communicate its exact scope to a consumer?
+7. What is the smallest useful user experience: URL + question, file-like mount, or both?
+8. Which operations should be purely read-only, and how should future write capabilities be authorized?
