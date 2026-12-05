@@ -38,10 +38,17 @@ def create_filevisor_filesystem(sources: dict, *, block_size: int = 65_536):
         def _fetch_range(self, start: int, end: int) -> bytes:
             if start < 0 or end < start:
                 raise ValueError("invalid file range")
-            observation = self.source.read_range(start, end - start)
-            if observation.start != start or len(observation.data) != end - start:
-                raise IOError("FileVisor returned an incomplete range to fsspec")
-            return observation.data
+            chunk_size = min(self.fs.block_size, self.source.budget.max_bytes)
+            chunks = []
+            cursor = start
+            while cursor < end:
+                length = min(chunk_size, end - cursor)
+                observation = self.source.read_range(cursor, length)
+                if observation.start != cursor or len(observation.data) != length:
+                    raise IOError("FileVisor returned an incomplete range to fsspec")
+                chunks.append(observation.data)
+                cursor += length
+            return b"".join(chunks)
 
         def _initiate_upload(self):
             raise PermissionError("FileVisor filesystem is read-only")
