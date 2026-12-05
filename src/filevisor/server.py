@@ -206,7 +206,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             descriptor = self._descriptor_for_head()
             self.send_response(200)
             self._send_common_headers()
-            self.send_header("Content-Type", descriptor.media_type or "application/pdf")
+            self.send_header("Content-Type", "application/pdf")
             size = descriptor.size if descriptor.size is not None else self.server.source_size
             self.send_header("Content-Length", str(size or 0))
             self.send_header("Accept-Ranges", "bytes")
