@@ -207,8 +207,8 @@ class VLIFileVisorRangeBridgeTests(unittest.TestCase):
         import re
         import socket
         import struct
-        from filevisor.contracts import HTTPResponse, ResourceBudget
-        from filevisor.http_range import RemoteHTTPSource
+        from filevisor.contracts import ResourceBudget
+        from filevisor.http_range import HTTPResponse, RemoteHTTPSource
         from filevisor.integrations.vli import FileVisorVLIHost
         from experiments.model_fabric.scaled_model_fabric import QualifiedShardNavigator
         from vli.pretrained_range_memory import QualifiedPretrainedRangeMemory
