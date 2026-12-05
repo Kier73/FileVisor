@@ -256,3 +256,19 @@ At the integration run triggered by commit 755419473f8f8ff602c159e6256fd770bfc64
 - live range smoke and range-vs-full benchmark: passed;
 - browser test: earlier CSP assertion failed as described; revised run pending.
 
+
+### Browser protocol discovery: PDF.js default URL transport is not acceptable
+
+The first real-browser attempt reached the local viewer and loaded the pinned PDF.js API and worker, but PDF.js's default URL transport issued a GET without a Range header. The gateway correctly returned 416 and the remote source counters remained at zero. This proved that setting disableStream and disableAutoFetch on getDocument({url}) was not sufficient to guarantee a range-only transport.
+
+Rather than weakening the gateway or allowing an unbounded GET, the viewer was changed to use PDF.js's explicit PDFDataRangeTransport API:
+
+1. Fetch the first 64 KiB with an explicit Range request.
+2. Read total object length and the loopback revision ETag from Content-Range and ETag.
+3. Pass the initial bytes into PDFDataRangeTransport.
+4. Translate every subsequent PDF.js requestDataRange(begin,end) into Range: bytes=begin-(end-1).
+5. Verify exact Content-Range coordinates, total length, response body length, and revision ETag before calling onDataRange.
+6. Send If-Range only when the loopback ETag is strong; weak source validators remain checked by RemoteHTTPSource.
+
+This is a better product boundary: PDF.js receives an explicit range transport rather than controlling the network policy. The gateway never needs to serve a full-body fallback. The custom transport and browser rerun are in the current CI sequence.
+
