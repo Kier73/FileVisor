@@ -258,14 +258,14 @@ class HTTPRangeTests(unittest.TestCase):
         class FakeContext:
             def wrap_socket(self, sock, server_hostname):
                 calls["wrap"] = (sock, server_hostname)
-                return "tls-socket"
+                return sock
         connection = _PinnedHTTPSConnection("example.org", 443, "93.184.216.34", 5)
         connection._context = FakeContext()
         with patch("filevisor.http_range.socket.create_connection", return_value=fake_socket) as connect:
             connection.connect()
         connect.assert_called_once_with(("93.184.216.34", 443), 5)
         self.assertEqual(calls["wrap"], (fake_socket, "example.org"))
-        self.assertEqual(connection.sock, "tls-socket")
+        self.assertIs(connection.sock, fake_socket)
         connection.close()
 
     def test_content_length_mismatch_is_refused(self):
