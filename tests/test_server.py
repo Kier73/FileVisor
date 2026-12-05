@@ -170,5 +170,19 @@ class LocalPDFRangeServerTests(unittest.TestCase):
             LocalPDFRangeServer(source, host="0.0.0.0")
 
 
+
+    def test_gateway_never_forwards_untrusted_remote_mime_type(self):
+        upstream = response(0, 1, 10, b"%P")
+        upstream.headers["content-type"] = "text/html"
+        source = self.make_source(upstream)
+        server = self.start_server(source)
+        status, headers, body = self.request(
+            server, "GET", f"/{server.token}/document.pdf",
+            {"Range": "bytes=0-1"},
+        )
+        self.assertEqual(status, 206)
+        self.assertEqual(headers["content-type"], "application/pdf")
+        self.assertEqual(body, b"%P")
+
 if __name__ == "__main__":
     unittest.main()
