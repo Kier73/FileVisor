@@ -162,7 +162,7 @@ class HTTPRangeTests(unittest.TestCase):
     def test_unsatisfiable_range_is_refused(self):
         client = source(head(), HTTPResponse(416, {}, b""))
         with self.assertRaises(RangeNotSatisfiable):
-            client.read_range(20, 4)
+            client.read_range(2, 4)
 
     def test_weak_etag_is_not_used_as_if_match(self):
         client = source(head(etag='W/"weak"'), partial(etag='W/"weak"'))
