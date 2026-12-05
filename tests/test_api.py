@@ -8,8 +8,8 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from filevisor.api import create_observation_server
-from filevisor.contracts import HTTPResponse, ObservationReceipt, ResourceBudget
-from filevisor.http_range import RemoteHTTPSource
+from filevisor.contracts import ObservationReceipt, ResourceBudget
+from filevisor.http_range import HTTPResponse, RemoteHTTPSource
 
 
 class ObservationAPITests(unittest.TestCase):
