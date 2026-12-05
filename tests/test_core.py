@@ -375,5 +375,31 @@ class HTTPRangeTests(unittest.TestCase):
         with self.assertRaises(PolicyError):
             client.read_range(4, 4)
 
+
+class SafeLocatorTests(unittest.TestCase):
+    def test_descriptor_serialization_redacts_url_credentials_query_and_fragment(self):
+        from hashlib import sha256
+        from filevisor.contracts import SourceDescriptor
+
+        original = "https://user:password@example.org/data/file.parquet?token=secret#section"
+        descriptor = SourceDescriptor(
+            source_id="a" * 64,
+            locator=original,
+            size=1024,
+            media_type="application/octet-stream",
+            etag='"v1"',
+            last_modified=None,
+            range_advertised=True,
+            revision_id="b" * 64,
+            revision_strength="strong",
+        )
+        serialized = descriptor.to_dict()
+        self.assertEqual(serialized["locator"], "https://example.org/data/file.parquet")
+        self.assertEqual(serialized["locator_sha256"], sha256(original.encode()).hexdigest())
+        self.assertNotIn("password", str(serialized))
+        self.assertNotIn("secret", str(serialized))
+        self.assertNotIn("section", str(serialized))
+
+
 if __name__ == "__main__":
     unittest.main()
