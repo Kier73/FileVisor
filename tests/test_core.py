@@ -202,5 +202,49 @@ class HTTPRangeTests(unittest.TestCase):
             )
 
 
+
+    def test_full_source_range_is_marked_complete_object(self):
+        client = source(
+            head(size="4"),
+            HTTPResponse(206, {
+                "content-range": "bytes 0-3/4",
+                "content-length": "4",
+                "etag": '"v1"',
+            }, b"data"),
+        )
+        observation = client.read_range(0, 4)
+        self.assertEqual(observation.scope, "complete-object")
+
+    def test_transport_resolves_a_public_address_for_socket_pinning(self):
+        from filevisor.http_range import UrllibTransport
+        transport = UrllibTransport(resolver=PUBLIC_DNS)
+        self.assertEqual(transport._resolve_public_ip("example.org", 443), "93.184.216.34")
+
+    def test_transport_refuses_mixed_public_and_private_dns_answers(self):
+        from filevisor.http_range import UrllibTransport
+        resolver = lambda host, port, type: [
+            (None, None, None, None, ("93.184.216.34", port)),
+            (None, None, None, None, ("10.0.0.4", port)),
+        ]
+        with self.assertRaises(PolicyError):
+            UrllibTransport(resolver=resolver)._resolve_public_ip("example.org", 443)
+
+    def test_vl64_bridge_preserves_partial_scope_and_provenance(self):
+        from filevisor.integrations.vl64 import adapt_capture
+        client = source(head(), partial())
+        descriptor = client.describe()
+        observation = client.read_range(2, 4)
+        captured = {}
+        def capture_bytes_fn(data, **kwargs):
+            captured.update(kwargs)
+            return {"data": data, **kwargs}
+        result = adapt_capture(
+            observation, descriptor, capture_bytes_fn=capture_bytes_fn,
+        )
+        self.assertEqual(result["data"], b"cdef")
+        self.assertFalse(captured["complete"])
+        self.assertEqual(captured["total_bytes"], 10)
+        self.assertEqual(captured["transport"]["range_start"], 2)
+
 if __name__ == "__main__":
     unittest.main()
