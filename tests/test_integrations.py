@@ -328,6 +328,12 @@ class VLIFileVisorRangeBridgeTests(unittest.TestCase):
 
 
     def test_vli_host_budget_refuses_before_remote_acquisition(self):
+        try:
+            import experiments.model_fabric.scaled_model_fabric
+        except ModuleNotFoundError as exc:
+            if exc.name == "experiments":
+                self.skipTest("VL-64 source checkout is optional")
+            raise
         import json
         import socket
         from filevisor.contracts import PolicyError
