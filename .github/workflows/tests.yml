@@ -59,7 +59,7 @@ jobs:
           import hashlib
           from filevisor import RemoteHTTPSource, ResourceBudget
 
-          url = "https://raw.githubusercontent.com/python/cpython/main/README.rst"
+          url = "https://raw.githubusercontent.com/python/cpython/c76d734c1dbcce724cb570a541688406c28ad347/README.rst"
           source = RemoteHTTPSource(
               url,
               allowed_hosts={"raw.githubusercontent.com"},
