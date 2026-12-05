@@ -1,6 +1,8 @@
 """Optional fsspec adapter for querying remote FileVisor sources with DuckDB."""
 from __future__ import annotations
 
+from ..contracts import ObservationReceipt
+
 
 def create_filevisor_filesystem(sources: dict, *, block_size: int = 65_536):
     """Create a read-only fsspec filesystem backed by RemoteHTTPSource objects.
@@ -46,6 +48,7 @@ def create_filevisor_filesystem(sources: dict, *, block_size: int = 65_536):
                 observation = self.source.read_range(cursor, length)
                 if observation.start != cursor or len(observation.data) != length:
                     raise IOError("FileVisor returned an incomplete range to fsspec")
+                self.fs._record_observation(self.source, self.path, observation)
                 chunks.append(observation.data)
                 cursor += length
             return b"".join(chunks)
@@ -65,6 +68,7 @@ def create_filevisor_filesystem(sources: dict, *, block_size: int = 65_536):
             super().__init__()
             self.sources = dict(source_map)
             self.block_size = block_size
+            self.observations = []
 
         @classmethod
         def _strip_protocol(cls, path):
@@ -82,7 +86,8 @@ def create_filevisor_filesystem(sources: dict, *, block_size: int = 65_536):
         def info(self, path, **kwargs):
             key, source = self._source(path)
             if source.cached_descriptor is None:
-                source.read_range(0, 1)
+                bootstrap = source.read_range(0, 1)
+                self._record_observation(source, key, bootstrap)
             descriptor = source.describe()
             if descriptor.size is None:
                 raise IOError("FileVisor source size is unknown")
@@ -93,6 +98,51 @@ def create_filevisor_filesystem(sources: dict, *, block_size: int = 65_536):
                 "source_id": descriptor.source_id,
                 "revision_id": descriptor.revision_id,
                 "revision_strength": descriptor.revision_strength,
+            }
+
+        def _record_observation(self, source, path, observation):
+            descriptor = source.describe()
+            receipt = ObservationReceipt.create(
+                source_id=descriptor.source_id,
+                revision_id=descriptor.revision_id,
+                locator={
+                    "path": path,
+                    "start": observation.start,
+                    "end": observation.end,
+                    "total_length": observation.total_length,
+                },
+                result_digest=observation.content_digest,
+                epistemic_status="exact",
+                evidence_scope=observation.scope,
+                revision_strength=descriptor.revision_strength,
+                resources={
+                    "bytes_read": observation.bytes_transferred,
+                    "bytes_transferred": source.bytes_transferred,
+                    "requests": source.request_count,
+                    "memory_peak_estimate": len(observation.data),
+                },
+            )
+            self.observations.append(receipt.to_dict())
+
+        def to_dict(self):
+            return {
+                "schema": "filevisor.duckdb-filesystem.v1",
+                "block_size": self.block_size,
+                "sources": [
+                    {
+                        "path": path,
+                        "source_id": source.cached_descriptor.source_id
+                        if source.cached_descriptor else None,
+                        "revision_id": source.cached_descriptor.revision_id
+                        if source.cached_descriptor else None,
+                        "revision_strength": source.cached_descriptor.revision_strength
+                        if source.cached_descriptor else None,
+                        "bytes_transferred": source.bytes_transferred,
+                        "requests": source.request_count,
+                    }
+                    for path, source in sorted(self.sources.items())
+                ],
+                "observations": list(self.observations),
             }
 
         def _open(self, path, mode="rb", block_size=None, **kwargs):
