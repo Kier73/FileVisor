@@ -237,7 +237,7 @@ class VLIFileVisorRangeBridgeTests(unittest.TestCase):
                 self.calls += 1
                 if method != "GET":
                     raise AssertionError("range-first VLI bridge must not require HEAD")
-                match = re.fullmatch(r"bytes=(\\d+)-(\\d+)", headers.get("Range", ""))
+                match = re.fullmatch(r"bytes=(\d+)-(\d+)", headers.get("Range", ""))
                 if not match:
                     raise AssertionError("VLI bridge issued a non-range request")
                 if headers.get("If-Match") not in (None, '"fixture-v1"'):
