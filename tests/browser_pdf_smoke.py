@@ -1,0 +1,102 @@
+"""Real-browser PDF.js range-navigation smoke test for CI."""
+from __future__ import annotations
+
+import json
+import threading
+import time
+
+from playwright.sync_api import sync_playwright
+
+from filevisor import LocalPDFRangeServer, RemoteHTTPSource, ResourceBudget
+
+
+PDF_URL = (
+    "https://raw.githubusercontent.com/mozilla/pdf.js/"
+    "256c7565e95eae51bb98d1c439cf8a020de2fa7b/test/pdfs/TAMReview.pdf"
+)
+HOST = "raw.githubusercontent.com"
+
+
+def main():
+    budget = ResourceBudget(
+        max_bytes=1_048_576,
+        max_total_bytes=32 * 1024 * 1024,
+        max_requests=256,
+        max_memory_bytes=2 * 1024 * 1024,
+        timeout_seconds=15.0,
+    )
+    source = RemoteHTTPSource(PDF_URL, allowed_hosts={HOST}, budget=budget)
+    server = LocalPDFRangeServer(source)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    browser_requests = []
+    browser_responses = []
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            page = browser.new_page()
+            resource_url = server.viewer_url + "document.pdf"
+
+            page.on("request", lambda request: browser_requests.append({
+                "method": request.method,
+                "range": request.headers.get("range"),
+                "url": request.url,
+            }) if request.url == resource_url else None)
+            page.on("response", lambda response: browser_responses.append({
+                "status": response.status,
+                "url": response.url,
+            }) if response.url == resource_url else None)
+
+            page.goto(server.viewer_url, wait_until="domcontentloaded", timeout=60_000)
+            page.wait_for_function(
+                "document.getElementById('status').textContent.includes('rendered')",
+                timeout=90_000,
+            )
+            first_status = page.locator("#status").inner_text()
+            total_pages = int(page.locator("#pages").inner_text().split("/")[-1])
+
+            if total_pages > 1:
+                page.locator("#next").click()
+                page.wait_for_function(
+                    "document.getElementById('status').textContent.includes('Page 2 rendered')",
+                    timeout=60_000,
+                )
+
+            descriptor = source.describe()
+            time.sleep(0.25)
+            browser.close()
+
+        get_requests = [item for item in browser_requests if item["method"] == "GET"]
+        if not get_requests:
+            raise AssertionError("PDF.js made no GET request for the document")
+        if any(not item["range"] for item in get_requests):
+            raise AssertionError("PDF.js attempted an unbounded GET instead of a Range request")
+        if not all(item["status"] in (200, 206) for item in browser_responses):
+            raise AssertionError(f"Unexpected local PDF response: {browser_responses}")
+        if descriptor.size is None or source.bytes_transferred >= descriptor.size:
+            raise AssertionError(
+                "The browser did not render using less than the complete remote object"
+            )
+
+        print(json.dumps({
+            "fixture": descriptor.locator,
+            "source_size_bytes": descriptor.size,
+            "remote_body_bytes": source.bytes_transferred,
+            "remote_range_requests": source.range_read_count,
+            "browser_document_gets": len(get_requests),
+            "browser_range_headers": [item["range"] for item in get_requests],
+            "browser_response_statuses": [item["status"] for item in browser_responses],
+            "pages": total_pages,
+            "first_page_status": first_status,
+            "partial_observation": True,
+            "bytes_saved": descriptor.size - source.bytes_transferred,
+        }, sort_keys=True, indent=2))
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)
+
+
+if __name__ == "__main__":
+    main()
