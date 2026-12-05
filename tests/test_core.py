@@ -250,7 +250,10 @@ class HTTPRangeTests(unittest.TestCase):
     def test_pinned_https_connection_uses_ip_and_original_tls_hostname(self):
         from unittest.mock import patch
         from filevisor.http_range import _PinnedHTTPSConnection
-        fake_socket = object()
+        class FakeSocket:
+            def close(self):
+                pass
+        fake_socket = FakeSocket()
         calls = {}
         class FakeContext:
             def wrap_socket(self, sock, server_hostname):
