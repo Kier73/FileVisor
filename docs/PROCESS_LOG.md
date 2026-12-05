@@ -500,3 +500,14 @@ Run [47567123023](https://github.com/Kier73/FileVisor/actions/runs/47567123023) 
 
 The Parquet test now asserts one exact FileVisor ObservationReceipt per remote range, as well as strong source revision and bounded transfer. The current result is the first working format-aware query path over the same remote source boundary used by the PDF and model integrations.
 
+
+### Re-run with explicit receipt count and pinned DuckDB version
+
+Run [47567200933](https://github.com/Kier73/FileVisor/actions/runs/47567200933) passed all four jobs again after the Parquet test began reporting its exact receipt count and DuckDB version.
+
+- DuckDB 2.0.1.
+- Five FileVisor range requests and five exact ObservationReceipts.
+- 27,614,019-byte fixture; 196,671 response-body bytes; 27,417,348 bytes avoided.
+- Query result 999,000.
+- Core suite, all eight ecosystem integrations, live HTTPS range smoke, and Chromium PDF page navigation passed.
+
