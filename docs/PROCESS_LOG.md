@@ -588,3 +588,7 @@ Run [47567998346](https://github.com/Kier73/FileVisor/actions/runs/47567998346) 
 - Chromium PDF.js page navigation: passed.
 
 The local NDJSON pipe is now exercised end-to-end over a real loopback HTTP server with a fake upstream range origin. It verifies authenticated stateless observation, streamed plan/evidence/result/receipt, receipt verification, signed-query redaction, and refusal of cross-origin or unsupported memory requests.
+
+### Latest full-green revision
+
+The latest revision, [47568107894](https://github.com/Kier73/FileVisor/actions/runs/47568107894), is fully green across core tests, all eight pinned ecosystem integrations, live HTTPS range smoke/benchmark, and Chromium PDF.js navigation. It includes the final loopback API security headers and README/plan updates.
