@@ -4,8 +4,8 @@ from __future__ import annotations
 import argparse
 import base64
 import json
-import sys
 
+from .contracts import ResourceBudget
 from .http_range import RemoteHTTPSource
 from .observer import observe_range
 
@@ -29,11 +29,22 @@ def main(argv=None) -> int:
     serve_pdf.add_argument("url")
     serve_pdf.add_argument("--allow-host", action="append", required=True)
     serve_pdf.add_argument("--port", type=int, default=0)
+    serve_pdf.add_argument("--max-total-bytes", type=int, default=64 * 1024 * 1024)
+    serve_pdf.add_argument("--max-requests", type=int, default=256)
     args = parser.parse_args(argv)
     try:
-        source = RemoteHTTPSource(args.url, allowed_hosts=set(args.allow_host))
         if args.command == "serve-pdf":
             from .server import LocalPDFRangeServer
+            budget = ResourceBudget(
+                max_bytes=1_048_576,
+                max_total_bytes=args.max_total_bytes,
+                max_requests=args.max_requests,
+                max_memory_bytes=2_097_152,
+                timeout_seconds=15.0,
+            )
+            source = RemoteHTTPSource(
+                args.url, allowed_hosts=set(args.allow_host), budget=budget,
+            )
             server = LocalPDFRangeServer(source, port=args.port)
             _emit({
                 "kind": "viewer",
@@ -48,6 +59,7 @@ def main(argv=None) -> int:
             finally:
                 server.server_close()
             return 0
+        source = RemoteHTTPSource(args.url, allowed_hosts=set(args.allow_host))
         if args.command == "describe":
             _emit({"kind": "source", "payload": source.describe().to_dict()})
             return 0
