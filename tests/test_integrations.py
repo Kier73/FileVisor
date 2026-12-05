@@ -381,5 +381,102 @@ class VLIFileVisorRangeBridgeTests(unittest.TestCase):
         self.assertEqual(source.request_count, 0)
         self.assertEqual(host.requests, 0)
 
+
+class DuckDBFileVisorTests(unittest.TestCase):
+    def test_duckdb_projection_and_predicate_use_bounded_filevisor_ranges(self):
+        try:
+            import duckdb
+            import fsspec
+        except ModuleNotFoundError as exc:
+            if exc.name in {"duckdb", "fsspec"}:
+                self.skipTest("DuckDB/fsspec optional integration dependencies are absent")
+            raise
+        import os
+        import re
+        import socket
+        import tempfile
+        from pathlib import Path
+        from filevisor.contracts import ResourceBudget
+        from filevisor.http_range import HTTPResponse, RemoteHTTPSource
+        from filevisor.integrations.duckdb import create_filevisor_filesystem
+
+        with tempfile.TemporaryDirectory() as directory:
+            parquet_path = os.path.join(directory, "fixture.parquet")
+            writer = duckdb.connect()
+            writer.execute(
+                "COPY (SELECT i::BIGINT AS id, (i * 2)::BIGINT AS value, "
+                "repeat(md5(i::VARCHAR), 8) AS payload "
+                "FROM range(100000) t(i)) "
+                f"TO '{parquet_path}' (FORMAT PARQUET, ROW_GROUP_SIZE 10000, COMPRESSION 'uncompressed')"
+            )
+            writer.close()
+            parquet_bytes = Path(parquet_path).read_bytes()
+
+        class FakeTransport:
+            def __init__(self, data):
+                self.data = data
+                self.calls = 0
+            def request(self, method, url, headers, timeout, max_body_bytes):
+                self.calls += 1
+                if method != "GET":
+                    raise AssertionError("FileVisor Parquet adapter should bootstrap by range")
+                match = re.fullmatch(r"bytes=(\d+)-(\d+)", headers.get("Range", ""))
+                if not match:
+                    raise AssertionError("DuckDB requested a non-range remote read")
+                if headers.get("If-Match") not in (None, '"parquet-v1"'):
+                    raise AssertionError("source revision precondition changed")
+                start, end = map(int, match.groups())
+                body = self.data[start:end + 1]
+                if len(body) > max_body_bytes:
+                    raise AssertionError("transport body exceeded caller budget")
+                return HTTPResponse(206, {
+                    "content-range": f"bytes {start}-{start + len(body) - 1}/{len(self.data)}",
+                    "content-length": str(len(body)),
+                    "etag": '"parquet-v1"',
+                    "accept-ranges": "bytes",
+                    "content-type": "application/octet-stream",
+                }, body)
+
+        transport = FakeTransport(parquet_bytes)
+        resolver = lambda host, port, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))
+        ]
+        source = RemoteHTTPSource(
+            "https://example.org/immutable/fixture.parquet",
+            allowed_hosts={"example.org"},
+            budget=ResourceBudget(
+                max_bytes=65_536,
+                max_total_bytes=4 * 1024 * 1024,
+                max_requests=128,
+                max_memory_bytes=1024 * 1024,
+            ),
+            transport=transport,
+            resolver=resolver,
+        )
+        filesystem = create_filevisor_filesystem(
+            {"fixture.parquet": source}, block_size=65_536
+        )
+        connection = duckdb.connect()
+        connection.register_filesystem(filesystem)
+        result = connection.execute(
+            "SELECT sum(value) FROM read_parquet('filevisor://fixture.parquet') WHERE id < 1000"
+        ).fetchone()[0]
+        connection.close()
+
+        self.assertEqual(result, 999000)
+        self.assertGreater(source.request_count, 1)
+        self.assertLess(source.bytes_transferred, len(parquet_bytes))
+        self.assertLess(source.bytes_transferred, 4 * 1024 * 1024)
+        self.assertEqual(source.cached_descriptor.revision_strength, "strong")
+        self.assertEqual(source.request_count, transport.calls)
+        print("DUCKDB_FILEVISOR_PARQUET=" + json.dumps({
+            "file_size_bytes": len(parquet_bytes),
+            "remote_response_body_bytes": source.bytes_transferred,
+            "bytes_avoided": len(parquet_bytes) - source.bytes_transferred,
+            "range_requests": source.request_count,
+            "query_result": result,
+        }, sort_keys=True))
+
+
 if __name__ == "__main__":
     unittest.main()
