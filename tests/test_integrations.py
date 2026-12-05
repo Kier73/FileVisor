@@ -119,6 +119,17 @@ class ECPUDataGroundBridgeTests(unittest.TestCase):
         claim = adapter.interpret("json")
         self.assertTrue(adapter.verify_interpretation(claim))
         self.assertEqual(claim.structure["domain"], "finite-string-map")
+        from filevisor.interactables import render_interactable
+        ui = render_interactable(adapter, claim)
+        self.assertEqual(ui["component"], "json-tree")
+        self.assertTrue(ui["read_only"])
+        self.assertEqual(ui["operations"], [])
+        self.assertFalse(ui["authority"]["granted"])
+        self.assertEqual(ui["source"]["range"]["start"], observation.start)
+        from dataclasses import replace
+        tampered = replace(claim, structure={"domain": "forged"})
+        with self.assertRaises(ValueError):
+            render_interactable(adapter, tampered)
 
     def test_optional_page_store_retains_only_the_selected_observation_window(self):
         ComputationalObjectStore, DataGround, _, build_data_ground = self.imports()
@@ -184,6 +195,9 @@ class ECPUDataGroundBridgeTests(unittest.TestCase):
         self.assertEqual(payload["source"]["source_id"], descriptor.source_id)
         self.assertTrue(payload["interpretation_verified"])
         self.assertEqual(payload["interpretation_selected"]["lens"]["kind"], "json")
+        self.assertEqual(payload["interactable"]["component"], "json-tree")
+        self.assertEqual(payload["interactable"]["operations"], [])
+        self.assertTrue(payload["interactable"]["read_only"])
         self.assertEqual(payload["receipt"]["revision_strength"], "strong")
 
 if __name__ == "__main__":
