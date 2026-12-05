@@ -6,10 +6,11 @@ from .contracts import (
 )
 from .http_range import RemoteHTTPSource
 from .observer import observe_range
+from .server import LocalPDFRangeServer
 
 __all__ = [
     "FileVisorError", "ObservationEvent", "ObservationReceipt", "PolicyError",
     "ProtocolError", "RangeNotSatisfiable", "RangeNotSupported",
     "RangeObservation", "RemoteHTTPSource", "ResourceBudget", "RevisionPin",
-    "SourceChangedError", "SourceDescriptor", "observe_range",
+    "SourceChangedError", "SourceDescriptor", "observe_range", "LocalPDFRangeServer",
 ]
