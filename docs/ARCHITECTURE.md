@@ -179,6 +179,11 @@ Include adversarial servers that ignore Range, change ETags between reads, retur
 The first success is modest but powerful: a user asks a question about a large remote file, receives a verified useful answer, and the full file never needs to become a local artifact.
 
 
+
+### Local browser range gateway
+
+src/filevisor/server.py exposes one pre-admitted source as a tokenized, read-only loopback HTTP resource. It translates browser Range requests into the same RemoteHTTPSource.read_range operation; it does not introduce a second transport implementation. PDF.js is the presentation/parser layer. The gateway is bound to 127.0.0.1, checks Host/Origin, requires a revision validator, and enforces request and cumulative-byte budgets.
+
 ## Current implementation mapping
 
 The first runtime slice is implemented as follows:
@@ -189,6 +194,7 @@ The first runtime slice is implemented as follows:
 | Bounded HTTPS acquisition | src/filevisor/http_range.py |
 | Progressive observer events | src/filevisor/observer.py |
 | Consumer CLI | src/filevisor/cli.py |
+| Loopback PDF range gateway | src/filevisor/server.py |
 | VL-64 byte-fabric bridge | src/filevisor/integrations/vl64.py |
 | Structural-Vision canonical-contract bridge | src/filevisor/integrations/structural_vision.py |
 | Core and integration tests | tests/test_core.py, tests/test_integrations.py |
