@@ -391,6 +391,7 @@ class DuckDBFileVisorTests(unittest.TestCase):
             if exc.name in {"duckdb", "fsspec"}:
                 self.skipTest("DuckDB/fsspec optional integration dependencies are absent")
             raise
+        import json
         import os
         import re
         import socket
