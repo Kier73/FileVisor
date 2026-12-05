@@ -51,3 +51,43 @@ Use a larger immutable Parquet fixture and compare:
 - predicate pushdown via DuckDB HTTPFS.
 
 Measure exact response-body bytes and request counts where possible, plus wall-clock latency, time-to-first-row, peak memory, and equality against a full-download baseline.
+
+## 2026-12-05 — Real-browser PDF.js range navigation
+
+**Fixture:** Mozilla PDF.js test PDF, TAMReview.pdf, pinned at commit 256c7565e95eae51bb98d1c439cf8a020de2fa7b  
+**Fixture size:** 674,629 bytes  
+**Document length:** 23 pages  
+**Consumer:** Chromium + PDF.js 4.10.38 through FileVisor's loopback gateway  
+**CI run:** [47565663852](https://github.com/Kier73/FileVisor/actions/runs/47565663852)
+
+The browser rendered page 1 and navigated to page 2. PDF.js used the custom PDFDataRangeTransport. All nine document GETs carried explicit Range headers and all nine local responses were HTTP 206.
+
+| Measurement | Result |
+|---|---:|
+| Remote response-body bytes | 609,093 |
+| Full object size | 674,629 |
+| Bytes not transferred | 65,536 |
+| Body-byte reduction | 9.714% |
+| Remote range requests | 9 |
+| Browser document GETs | 9 |
+| Full-body GETs | 0 |
+| Page navigation | Page 1 and page 2 rendered |
+
+Observed ranges:
+
+- bytes 0–65,535
+- bytes 65,536–196,607
+- bytes 196,608–262,143
+- bytes 262,144–327,679
+- bytes 327,680–393,215
+- bytes 393,216–458,751
+- bytes 458,752–524,287
+- bytes 589,824–655,359
+- bytes 655,360–674,628
+
+This is a stronger end-to-end result than the raw HTTP benchmark: a real browser parser consumed a remote document through FileVisor's range interface, and the entire object was never transferred.
+
+The reduction is modest because this particular PDF required most of its object structure to render its first two pages. That is useful evidence, not a failure to hide: PDF layout and cross-reference structure determine how selectively a document can be observed. The benchmark proves range correctness and avoids the final 65,536 bytes of transfer for this fixture and navigation path; it does not establish that all PDFs will have the same access pattern.
+
+The test uses an immutable fixture and records the actual request headers and response statuses. It does not test every page, annotations, embedded media, or arbitrary PDF variants.
+
