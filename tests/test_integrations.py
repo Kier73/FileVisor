@@ -314,6 +314,16 @@ class VLIFileVisorRangeBridgeTests(unittest.TestCase):
         self.assertTrue(host_record["receipts"][0]["filevisor_source_id"])
         self.assertTrue(host_record["receipts"][0]["filevisor_revision_id"])
         self.assertEqual(host_record["receipts"][0]["receipt"]["epistemic_status"], "exact")
+        print("VLI_FILEVISOR_BRIDGE=" + json.dumps({
+            "source_requests_first_probe": source_calls,
+            "source_bytes_first_probe": source_bytes,
+            "retained_range_count": stats["retained_range_count"],
+            "avoided_upstream_payload_bytes": stats["avoided_upstream_payload_bytes"],
+            "second_probe_remote_requests": source.request_count - source_calls,
+            "filevisor_receipts": len(host.receipts),
+            "first_result": first["status"],
+            "second_result": second["status"],
+        }, sort_keys=True))
 
 
 if __name__ == "__main__":
