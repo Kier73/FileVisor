@@ -85,3 +85,7 @@ jobs:
               "scope": observed.scope,
           })
           PY
+      - name: Compare bounded range with full-body baseline
+        env:
+          PYTHONPATH: src
+        run: python benchmarks/range_vs_full.py
