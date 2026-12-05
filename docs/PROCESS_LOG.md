@@ -104,3 +104,70 @@ The core HTTP behavior so far is tested against deterministic fake HTTP response
 4. Add a consumer-facing PDF.js viewer integration as a separate presentation layer rather than a PDF parser in the core.
 5. Continue revising this log and plan after each verified phase.
 
+
+## 2026-12-05 — Session 003: live measurement and range-first optimization
+
+### Live transport and benchmark evidence
+
+A real public HTTPS origin was exercised by GitHub Actions using the FileVisor pinned-IP transport. The immutable CPython README fixture at commit c76d734c1dbcce724cb570a541688406c28ad347 returned a validated 206 for bytes 0–63 from an 8,920-byte object. The observed SHA-256 matched the independently computed digest.
+
+The first range-vs-full benchmark used:
+- 64 response-body bytes for the range;
+- 8,920 response-body bytes for the full baseline;
+- equal prefix bytes and SHA-256;
+- 2 requests for range (HEAD + GET) versus 1 for full;
+- 102.241 ms for the range path versus 17.879 ms for full in that run.
+
+This was an important negative result: minimizing bytes did not minimize latency when FileVisor paid an extra round trip.
+
+### Optimization made from the measurement
+
+Changed the common path to **range-first bootstrap**:
+- send the requested Range immediately;
+- derive source size from Content-Range;
+- derive revision metadata from the same 206 response;
+- pin subsequent reads with If-Match when a strong ETag exists;
+- retain explicit HEAD for metadata-only describe requests.
+
+The observer and CLI read path now use range-first bootstrap. The benchmark and live smoke were updated to exercise that path.
+
+The next immutable-fixture run measured:
+- 64 range bytes versus 8,920 full bytes;
+- 8,856 bytes saved (99.2825% body-byte reduction);
+- one request for each path;
+- 19.864 ms range versus 42.390 ms full in that run;
+- identical range and full-prefix SHA-256.
+
+This is one small-file, one-run observation, not a general latency claim. Exact measurements and caveats are in docs/BENCHMARKS.md. The result validates the range-first mechanism and makes request count an explicit planner cost.
+
+### Additional consistency hardening
+
+- Revision pins must equal the complete discovered pin; callers cannot downgrade a strong ETag pin to weak and suppress If-Match.
+- Memory ceilings are enforced independently of transfer-byte ceilings.
+- Weak ETag and Last-Modified metadata are checked against each range response.
+- Sources without any revision validator receive session-local unknown revision IDs and permit only one range read per source session; multi-range assembly cannot silently claim a stable snapshot.
+- Observation receipts now record revision strength.
+- RangeObservation validates that complete-object scope is used if and only if the interval covers the entire object.
+
+### Verification
+
+At commit 351149aae701527e9dacdbca0795b58d8fa454c:
+- core suite: 34 tests passed;
+- pinned upstream bridge job: passed;
+- live HTTPS range smoke: passed;
+- live range-vs-full benchmark: passed.
+
+The benchmark output is in the CI logs for run 47564033512 and summarized in docs/BENCHMARKS.md. An additional scope-consistency test has been added since that run and is awaiting its next CI result.
+
+### Next construction direction
+
+The transport has enough evidence to support a consumer-facing local range gateway. The next vertical slice should expose a registered remote source as a read-only loopback HTTP resource with:
+- loopback-only binding;
+- unguessable per-session resource token;
+- strict Host/Origin checks;
+- no arbitrary URL registration through the request path;
+- range-only GET behavior;
+- same revision and Content-Range validation as the core provider.
+
+That gateway can become the substrate for PDF.js, allowing a browser viewer to navigate a hosted PDF through FileVisor while the full PDF remains remote. The gateway must refuse unversioned sources for multi-range sessions and must not add a cache by default.
+
