@@ -154,7 +154,8 @@ The first executable slice now exists under src/filevisor/:
 - strict 206 / Content-Range validation and refusal of redirects or ignored Range requests;
 - progressive plan, evidence, result and receipt events;
 - JSONL CLI;
-- optional bridges tested against pinned VL-64 and Structural-Vision source revisions.
+- optional bridges tested against pinned VL-64, Structural-Vision, and E-CPU source revisions;
+- an optional E-CPU candidate-lens adapter, with caller-controlled retention of only selected observed windows through its page-backed object store.
 
 The current CI has separate core and cross-repository bridge jobs. The core test suite uses deterministic fake HTTP responses; it does not yet claim a live external HTTP integration benchmark. PDF, Parquet, Safetensors, adaptive observation, and memory remain later phases.
 
