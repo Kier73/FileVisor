@@ -46,6 +46,15 @@ Range requests are widely useful but conditional. Servers, CDNs, signed URLs, CO
 
 **FileVisor lesson:** verify every response. Never infer that a partial read succeeded merely because a Range header was sent.
 
+### Mozilla PDF.js
+
+- [PDF.js FAQ on range loading](https://github.com/mozilla/pdf.js/wiki/Frequently-Asked-Questions)
+- [PDF.js loading API](https://mozilla.github.io/pdf.js/api/draft/module-pdfjsLib.html)
+
+PDF.js can render a remote PDF without loading the complete file when the server supports HTTP ranges and the document's internal structure permits efficient access. Its API exposes range chunk sizing and controls for streaming and automatic prefetch. Some PDFs have unfavorable object layouts and trigger much broader reads.
+
+**FileVisor lesson:** this is a direct consumer-facing precedent for a remote file behaving like a local document. It also demonstrates that format layout determines whether selective access is actually possible.
+
 ### Model Context Protocol
 
 - [Streamable HTTP transport specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
