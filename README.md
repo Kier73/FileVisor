@@ -107,6 +107,31 @@ FileVisor is the consumer-facing pipe; it should compose existing research rathe
 
 The integration rule is composition by contract. Existing identities and evidence semantics remain authoritative.
 
+## Run the first runtime
+
+The current runtime is a standard-library Python package. It performs metadata inspection and bounded HTTPS range reads; it does not yet parse documents or cache payloads.
+
+Run directly from a checkout:
+
+~~~bash
+PYTHONPATH=src python -m filevisor describe \
+  https://files.example.org/archive.bin --allow-host files.example.org
+
+PYTHONPATH=src python -m filevisor read \
+  https://files.example.org/archive.bin \
+  --offset 1048576 --length 4096 --allow-host files.example.org
+~~~
+
+The read command emits JSON Lines: plan, evidence, result, and receipt. The result includes base64 for the exact requested bytes. FileVisor requires an explicit hostname allowlist, HTTPS on port 443, public DNS addresses, and a valid partial response. Redirects and full-body fallbacks are refused. A strong ETag is bound with If-Match when available.
+
+Run the tests without installing any optional dependency:
+
+~~~bash
+PYTHONPATH=src python -m unittest discover -s tests -v
+~~~
+
+The core intentionally has no mandatory runtime dependencies. Optional integration bridges live under src/filevisor/integrations/ and are activated only when the corresponding research repository is available in the Python environment.
+
 ## First milestone
 
 Build a small, testable vertical slice:
