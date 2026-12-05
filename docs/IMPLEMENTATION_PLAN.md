@@ -111,7 +111,7 @@ The implementation now resolves the allowlisted host, rejects non-public address
 Implement adapters as independently testable capabilities, ordered by consumer value and bounded-read behavior:
 
 1. **PDF:** first PDF.js loopback viewer is implemented with a custom PDFDataRangeTransport and pinned API/worker. Real Chromium page-1/page-2 navigation now passes. Next bundle the API/worker locally, add a second PDF layout fixture, and expose page/region locators. Do not reimplement PDF parsing.
-2. **Parquet:** use DuckDB HTTPFS / DuckDB-Wasm for metadata, projection, row-group and predicate pushdown. Measure actual range traffic; do not build a second query engine.
+2. **Parquet:** an optional read-only fsspec filesystem now maps DuckDB random-access reads to FileVisor RemoteHTTPSource. It bootstraps size with a one-byte range, uses bounded 64 KiB reads, and refuses weak revisions. The synthetic multi-row-group query test is being brought online. Next measure projection, row-group pruning, and predicate pushdown on a pinned public Parquet fixture. Do not use DuckDB HTTPFS directly where it would bypass FileVisor's source policy; do not build a second query engine.
 3. **Safetensors:** parse the 8-byte header-length prefix, bounded JSON header, and tensor offset table; acquire only requested tensor slices. Reuse VL-I/VL-64 model-address work.
 4. **JSON:** bounded structural navigation. Do not claim arbitrary JSON paths can be read by byte range without an index or layout map.
 5. **HTML/text:** progressive parsing and targeted regions with explicit scope.
