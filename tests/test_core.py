@@ -343,5 +343,23 @@ class HTTPRangeTests(unittest.TestCase):
         self.assertEqual(observation.data, b"cdef")
         self.assertNotIn("If-Match", client.transport.calls[0][2])
 
+
+    def test_observation_scope_must_match_byte_coverage(self):
+        from filevisor.contracts import RangeObservation
+        with self.assertRaises(ValueError):
+            RangeObservation(
+                source_id="a" * 64, revision_id="b" * 64,
+                start=2, end=4, total_length=10,
+                data=b"abc", bytes_transferred=3,
+                scope="complete-object",
+            )
+        with self.assertRaises(ValueError):
+            RangeObservation(
+                source_id="a" * 64, revision_id="b" * 64,
+                start=0, end=3, total_length=4,
+                data=b"data", bytes_transferred=4,
+                scope="verified-range",
+            )
+
 if __name__ == "__main__":
     unittest.main()
