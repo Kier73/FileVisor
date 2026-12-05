@@ -193,12 +193,13 @@ Each adapter must declare:
 
 ## Current execution order
 
-1. Phase 0 — complete.
-2. Phase 1 — implement contracts and deterministic tests.
-3. Phase 2 — implement HTTP range source and hostile-response tests.
-4. Phase 3 — implement observer event stream and receipt verification.
-5. Phase 4 — add CLI and quickstart.
-6. Record results and revise this plan before advancing to format adapters.
+1. Phase 0 — complete: product charter, architecture, research, plan, process log, and security model are committed.
+2. Phase 1 — implemented: immutable source, revision, range, resource-budget, event, and receipt contracts; deterministic digest and receipt tests.
+3. Phase 2 — implemented and unit-tested: HTTPS admission, allowlisting, public-address resolution, socket-level IP pinning with TLS hostname verification, redirect refusal, strict range validation, and strong ETag consistency.
+4. Phase 3 — implemented and unit-tested: progressive plan/evidence/result/receipt event stream; receipt self-verification; exact distinction between verified subrange and complete-object observation.
+5. Phase 4 — initial CLI implemented: metadata inspection and bounded range reads emit JSONL; live usability and credential flows remain open.
+6. Phase 6 — first bridges implemented and tested against pinned upstream commits: VL-64 Generic Byte Fabric capture/Ground and Structural-Vision SourceRef/Ground/ObserverIntention/ObservationReceipt. VL-I remains a documented future model-family adapter.
+7. Next: complete the current core CI run, then add a live HTTPS integration smoke test and benchmark harness. After transport is exercised against a real origin, begin the first format adapter (Parquet via DuckDB is the likely first measurable adapter; PDF.js remains the consumer-viewer candidate).
 
 ## Decision register
 
