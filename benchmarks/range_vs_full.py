@@ -32,10 +32,10 @@ def run() -> dict:
     )
 
     range_started = time.perf_counter_ns()
+    observed = source.read_range(0, WINDOW)
     descriptor = source.describe()
     if descriptor.size is None or descriptor.size <= WINDOW:
         raise RuntimeError("Fixture metadata does not support the benchmark")
-    observed = source.read_range(0, WINDOW)
     range_elapsed = time.perf_counter_ns() - range_started
 
     full_started = time.perf_counter_ns()
