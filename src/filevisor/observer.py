@@ -16,9 +16,9 @@ def observe_range(source, start: int, length: int) -> Iterator[ObservationEvent]
         "strategy": "https-range",
         "retention": "stateless",
     })
+    observation = source.read_range(start, length)
     descriptor = source.describe()
     pin = RevisionPin.from_descriptor(descriptor)
-    observation = source.read_range(start, length, pin)
     evidence = observation.to_dict()
     evidence["source"] = descriptor.to_dict()
     yield ObservationEvent("evidence", evidence)
