@@ -76,7 +76,7 @@ The first source provider should support:
 - HTTPS metadata discovery and bounded byte-range reads.
 - Immutable source pinning using strong ETags where available, or an equivalent revision identity.
 - Strict validation of partial responses and content ranges.
-- Explicit fallback when a server ignores Range and returns a complete representation.
+- Explicit refusal when a server ignores Range and returns a complete representation; no full-body fallback is accepted.
 - A bounded in-memory working set; no implicit persistent cache.
 - Host allowlists, caller-provided credentials, timeouts, and response-size limits.
 
@@ -109,7 +109,7 @@ The integration rule is composition by contract. Existing identities and evidenc
 
 ## Run the first runtime
 
-The current runtime is a standard-library Python package. It performs metadata inspection and bounded HTTPS range reads, and includes a prototype loopback PDF.js range viewer. It does not cache payloads.
+The core runtime is a standard-library Python package. It performs metadata inspection and bounded HTTPS range reads, includes a prototype loopback PDF.js range viewer, and has no implicit cache. The optional E-CPU adapter can explicitly retain selected observed windows when a caller supplies a page-backed store.
 
 Run directly from a checkout:
 
@@ -163,11 +163,12 @@ The first executable slice now exists under src/filevisor/:
 - strong ETag + If-Match consistency where available;
 - strict 206 / Content-Range validation and refusal of redirects or ignored Range requests;
 - progressive plan, evidence, result and receipt events;
-- JSONL CLI;
+- JSONL CLI with describe, read, and bounded inspect commands;
+- tokenized loopback PDF.js range viewer with a custom explicit Range transport;
 - optional bridges tested against pinned VL-64, Structural-Vision, and E-CPU source revisions;
 - an optional E-CPU candidate-lens adapter, with caller-controlled retention of only selected observed windows through its page-backed object store.
 
-The current CI has separate core and cross-repository bridge jobs. The core test suite uses deterministic fake HTTP responses; it does not yet claim a live external HTTP integration benchmark. PDF, Parquet, Safetensors, adaptive observation, and memory remain later phases.
+The current CI has separate core, pinned cross-repository, live HTTPS range-smoke, range-vs-full benchmark, and real-browser PDF.js jobs. The live benchmark validates one immutable text fixture; it is not a general performance guarantee. The PDF viewer is a prototype pending a fully passing browser-navigation run. Parquet, Safetensors, adaptive observation, generated interactables, and general memory/re-entry remain later phases; explicit E-CPU observation-window retention is the current memory bridge.
 
 See the [implementation plan](docs/IMPLEMENTATION_PLAN.md), [process log](docs/PROCESS_LOG.md), [benchmark notes](docs/BENCHMARKS.md), [local PDF viewer](docs/LOCAL_VIEWER.md), [candidate interpretation](docs/CLASSIFIER.md), and [security model](docs/SECURITY.md) for the exact state and limitations.
 
