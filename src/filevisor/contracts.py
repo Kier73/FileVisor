@@ -7,7 +7,6 @@ import json
 import re
 from typing import Any, Mapping
 from urllib.parse import urlsplit, urlunsplit
-from urllib.parse import urlsplit, urlunsplit
 
 
 class FileVisorError(Exception):
@@ -59,8 +58,16 @@ def source_identity(url: str) -> str:
 def safe_source_locator(url: str) -> str:
     parsed = urlsplit(url)
     host = parsed.hostname or ""
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
     port = f":{parsed.port}" if parsed.port and parsed.port not in (80, 443) else ""
     return urlunsplit((parsed.scheme.lower(), host.lower() + port, parsed.path or "/", "", ""))
+
+
+def safe_locator(url: str) -> tuple[str, str | None]:
+    if "://" not in url:
+        return url, None
+    return safe_source_locator(url), hashlib.sha256(url.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)
