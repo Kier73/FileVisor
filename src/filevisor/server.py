@@ -233,6 +233,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if path == self._base_path():
             self._serve_viewer()
             return
+        if path == self._base_path() + "viewer.js":
+            self._serve_viewer_js()
+            return
         if path != self._base_path() + "document.pdf":
             self._send_error_json(404, "Resource not found")
             return
@@ -244,12 +247,21 @@ class _RequestHandler(BaseHTTPRequestHandler):
         self._send_common_headers()
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
+            "default-src 'none'; script-src 'self' https://cdnjs.cloudflare.com; "
             "worker-src 'self' blob: https://cdnjs.cloudflare.com; connect-src 'self'; "
             "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; "
             "object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
         )
         self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _serve_viewer_js(self):
+        body = _VIEWER_JS.encode("utf-8")
+        self.send_response(200)
+        self._send_common_headers()
+        self.send_header("Content-Type", "text/javascript; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
