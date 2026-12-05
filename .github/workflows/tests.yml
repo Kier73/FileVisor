@@ -21,3 +21,25 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m unittest discover -s tests -v
+
+  integration-bridges:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Kier73/Structural-Vision
+          ref: f46aa6ce1d17ea81d80d689d2b57f06b4b10d05c
+          path: deps/Structural-Vision
+      - uses: actions/checkout@v4
+        with:
+          repository: Kier73/VL-64
+          ref: e3242bcf5cb51bd54b3b195f4b2148128169380d
+          path: deps/VL-64
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify optional ecosystem bridges against pinned repositories
+        env:
+          PYTHONPATH: src:deps/Structural-Vision/src:deps/VL-64/src:deps/VL-64
+        run: python -m unittest discover -s tests -p "test_integrations.py" -v
