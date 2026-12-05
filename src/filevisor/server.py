@@ -86,7 +86,7 @@ try {
         if (response.status !== 206) {
           throw new Error("Range request returned HTTP " + response.status);
         }
-        const match = /^bytes (\\d+)-(\\d+)\\/(\\d+)$/.exec(
+        const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(
           response.headers.get("Content-Range") || ""
         );
         if (!match || Number(match[1]) !== begin || Number(match[3]) !== this.length) {
