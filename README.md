@@ -1,0 +1,125 @@
+# FileVisor
+
+**A consumer-facing navigator for information hosted elsewhere.**
+
+FileVisor turns a remote resource into an addressable, inspectable, actionable information space without requiring the consumer to download or retain the complete original file.
+
+A computer supplies an intention. FileVisor resolves that intention against a remote source, observes only the evidence needed, interprets it through qualified structures and operations, and streams useful results back to the requesting computer.
+
+The source remains authoritative and hosted where it already lives. The consumer receives observations, derived values, navigable structure, and optional retained memory—not an obligatory local copy.
+
+> **The pipe between intention and information.**
+
+## What FileVisor is
+
+FileVisor is a local-first client/runtime and source-navigation layer for remotely hosted information. It should make remote files feel addressable and useful as though they were available to the running computer, while preserving the distinction between a remote source, the bytes actually observed, an interpretation, and a derived result.
+
+A user should be able to ask for a useful result from a URL, hosted document, dataset, model, or other supported resource. FileVisor should discover what can be known from metadata, select the least expensive qualified observation path, and stream the result as soon as it is justified.
+
+## What FileVisor is not
+
+- Not a conventional download manager.
+- Not a mandatory mirror, synchronization service, or local replica.
+- Not a universal promise that arbitrary formats can be interpreted without reading their bytes.
+- Not an arbitrary-code execution environment.
+- Not a replacement for the specialized mathematical and observation research in the Virtual Layer ecosystem.
+
+Some bytes must cross the connection. The objective is to avoid transferring and storing bytes that are unnecessary for the requested result, and to avoid turning every remote resource into a complete local copy.
+
+## Core loop
+
+```text
+user / application intention
+            |
+            v
+      FileVisor client
+            |
+            v
+  source discovery + admission
+            |
+            v
+  metadata / range / query planning
+            |
+            v
+  bounded remote observation
+            |
+            v
+  structural interpretation
+            |
+            v
+  adaptive refinement / realization
+            |
+            v
+  streamed actionable result
+            |
+            v
+  optional local memory or immediate use
+```
+
+## Design commitments
+
+1. **Remote-first:** preserve the original source location; never require full download as the default.
+2. **Intention-directed:** ask what result is needed before deciding what to read.
+3. **Observe before interpreting:** keep acquired evidence separate from inferred meaning.
+4. **Addressable:** represent resources by immutable revision, logical structure, and byte or semantic coordinates.
+5. **Bounded:** make bytes, memory, latency, compute, and verification explicit resource dimensions.
+6. **Adaptive:** acquire more evidence only when it can change the requested result or its confidence.
+7. **Progressive:** stream useful partial results with their evidence scope and epistemic status.
+8. **Source-faithful:** every result remains traceable to the exact source revision and observed ranges.
+9. **Memory-optional:** support stateless operation, ephemeral working sets, and explicit retention of derived memory.
+10. **Fail closed:** unsupported formats, ambiguous interpretations, stale sources, and unverifiable claims remain explicit.
+
+## Initial source capabilities
+
+The first source provider should support:
+
+- HTTPS metadata discovery and bounded byte-range reads.
+- Immutable source pinning using strong ETags where available, or an equivalent revision identity.
+- Strict validation of partial responses and content ranges.
+- Explicit fallback when a server ignores Range and returns a complete representation.
+- A bounded in-memory working set; no implicit persistent cache.
+- Host allowlists, caller-provided credentials, timeouts, and response-size limits.
+
+A source that exposes a higher-level query or streaming interface should be used directly when it is more efficient than raw byte access. FileVisor should not force every source through HTTP Range.
+
+## Initial formats
+
+Prioritize formats where useful results can be produced from bounded observations:
+
+1. Parquet: metadata, column projection, row-group pruning, predicate pushdown.
+2. Safetensors: headers, tensor coordinates, and bounded tensor windows.
+3. JSON: bounded structural inspection and explicitly scoped field extraction.
+4. HTML: page structure, links, metadata, and targeted regions.
+5. Plain text and line-oriented formats: progressive decoding and bounded search.
+
+CSV and monolithic compressed formats need special treatment: they may require sequential reads or an index before efficient random access is possible.
+
+## Ecosystem relationships
+
+FileVisor is the consumer-facing pipe; it should compose existing research rather than duplicate it.
+
+- [VL-64](https://github.com/Kier73/VL-64): compact intention contracts, byte fabric, bounded source acquisition, typed views, goal-directed navigation.
+- [Structural-Vision](https://github.com/Kier73/Structural-Vision): source-linked observations, structural representations, predictive attention, uncertainty, and receipts.
+- [VL-I](https://github.com/Kier73/VL-I): hosted model addressing, tensor interpretation, and description-native model operation.
+- [In-Formation-Space](https://github.com/Kier73/In-Formation-Space): distributed realization and partitioned computation.
+- [E-CPU](https://github.com/Kier73/E-CPU): execution authority, authenticated distributed workers, and durable realization.
+
+The integration rule is composition by contract. Existing identities and evidence semantics remain authoritative.
+
+## First milestone
+
+Build a small, testable vertical slice:
+
+1. Accept one HTTPS URL and a typed user intention.
+2. Pin the remote representation and discover its size, validators, and range support.
+3. Read a bounded metadata region and validate the response.
+4. Interpret one supported format without materializing the whole file.
+5. Stream a typed result with source identity, observed ranges, completeness, and resource costs.
+6. Demonstrate that an unchanged source can answer a second intention without re-reading already retained evidence, when the caller enables memory.
+7. Demonstrate that stateless mode retains no source bytes after the request.
+
+The first benchmark should compare bytes transferred, peak memory, time-to-first-useful-result, total latency, and correctness against a full-download baseline.
+
+## Status
+
+Research-backed product architecture; implementation has not started. See [Architecture](docs/ARCHITECTURE.md) and [Research precedents](docs/RESEARCH.md).
