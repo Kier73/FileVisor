@@ -112,7 +112,7 @@ class LocalPDFRangeServerTests(unittest.TestCase):
         status, headers, body = self.request(server, "GET", f"/{server.token}/")
         page = body.decode("utf-8")
         self.assertEqual(status, 200)
-        self.assertIn("Content-Security-Policy", headers)
+        self.assertIn("content-security-policy", headers)
         self.assertIn("disableStream: true", page)
         self.assertIn("disableAutoFetch: true", page)
         self.assertIn("rangeChunkSize: 65536", page)
