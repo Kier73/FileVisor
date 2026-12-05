@@ -175,13 +175,16 @@ Each adapter must declare:
 - Candidate observation planner with cost model: bytes, request count, RTT, local compute, remote compute, memory, verification and recovery.
 - Task-relative sufficiency test: stop only when all admitted source states consistent with evidence agree on the requested result (or satisfy an explicit tolerance).
 - Structural-Vision attention/residual proposals as heuristics, never as proof.
-- Generated interactive controls as descriptions of qualified operations. A UI suggestion does not grant action authority; writes require separately admitted capabilities and user authorization.
+- Implemented first slice: a read-only interactable schema generator for verified E-CPU lenses (JSON tree, text, numeric, packet, and hex views). It preserves source/revision/range evidence and emits presentation-only controls with operations=[] and authority.granted=false.
+- Next: connect these schemas to a consumer renderer and add the intention compiler/capability catalogue. A UI suggestion does not grant action authority; writes require separately admitted capabilities and user authorization.
 
 **Acceptance**
 - A discriminating-observation benchmark shows fewer bytes than a full read without changing the result.
 - Ambiguous evidence remains unresolved or triggers a targeted observation.
 - Partial results display their scope.
-- Generated actions are read-only unless explicitly authorized.
+- Candidate ambiguity remains unresolved until the caller selects a lens.
+- Tampered or unverifiable interpretations cannot produce an interactable schema.
+- Generated schemas are read-only and contain no executable operations.
 
 ### Phase 9 — Benchmarks, hardening, and release
 
