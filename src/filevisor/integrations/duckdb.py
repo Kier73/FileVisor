@@ -1,0 +1,103 @@
+"""Optional fsspec adapter for querying remote FileVisor sources with DuckDB."""
+from __future__ import annotations
+
+
+def create_filevisor_filesystem(sources: dict, *, block_size: int = 65_536):
+    """Create a read-only fsspec filesystem backed by RemoteHTTPSource objects.
+
+    The optional fsspec dependency is imported lazily. Each source is
+    bootstrapped with a one-byte range so its exact size and strong revision
+    validator are known without a HEAD request. fsspec reads are then mapped
+    to bounded FileVisor ranges; no full-file cache is created.
+    """
+    if type(sources) is not dict or not sources:
+        raise ValueError("sources must map logical paths to RemoteHTTPSource instances")
+    if type(block_size) is not int or block_size < 1 or block_size > 65_536:
+        raise ValueError("block_size must be between 1 and 65,536 bytes")
+
+    try:
+        from fsspec.spec import AbstractBufferedFile, AbstractFileSystem
+    except ModuleNotFoundError as exc:
+        if exc.name == "fsspec":
+            raise RuntimeError("DuckDB integration requires the optional fsspec dependency") from exc
+        raise
+
+    class FileVisorBufferedFile(AbstractBufferedFile):
+        def __init__(self, fs, path, source, size):
+            self.source = source
+            super().__init__(
+                fs,
+                path,
+                mode="rb",
+                block_size=fs.block_size,
+                autocommit=True,
+                cache_type="none",
+                size=size,
+            )
+
+        def _fetch_range(self, start: int, end: int) -> bytes:
+            if start < 0 or end < start:
+                raise ValueError("invalid file range")
+            observation = self.source.read_range(start, end - start)
+            if observation.start != start or len(observation.data) != end - start:
+                raise IOError("FileVisor returned an incomplete range to fsspec")
+            return observation.data
+
+        def _initiate_upload(self):
+            raise PermissionError("FileVisor filesystem is read-only")
+
+        def _upload_chunk(self, final=False):
+            raise PermissionError("FileVisor filesystem is read-only")
+
+    class FileVisorFileSystem(AbstractFileSystem):
+        protocol = "filevisor"
+        cachable = False
+        async_impl = False
+
+        def __init__(self, source_map, block_size):
+            super().__init__()
+            self.sources = dict(source_map)
+            self.block_size = block_size
+
+        @classmethod
+        def _strip_protocol(cls, path):
+            if isinstance(path, str) and path.startswith("filevisor://"):
+                path = path[len("filevisor://"):]
+            return path.lstrip("/")
+
+        def _source(self, path):
+            key = self._strip_protocol(path)
+            try:
+                return key, self.sources[key]
+            except KeyError as exc:
+                raise FileNotFoundError(key) from exc
+
+        def info(self, path, **kwargs):
+            key, source = self._source(path)
+            if source.cached_descriptor is None:
+                source.read_range(0, 1)
+            descriptor = source.describe()
+            if descriptor.size is None:
+                raise IOError("FileVisor source size is unknown")
+            return {
+                "name": key,
+                "size": descriptor.size,
+                "type": "file",
+                "source_id": descriptor.source_id,
+                "revision_id": descriptor.revision_id,
+                "revision_strength": descriptor.revision_strength,
+            }
+
+        def _open(self, path, mode="rb", block_size=None, **kwargs):
+            if mode != "rb":
+                raise PermissionError("FileVisor filesystem is read-only")
+            key, source = self._source(path)
+            metadata = self.info(key)
+            if metadata["revision_strength"] != "strong":
+                raise PermissionError("DuckDB random-access queries require a strong source revision")
+            return FileVisorBufferedFile(self, key, source, metadata["size"])
+
+    return FileVisorFileSystem(sources, block_size)
+
+
+__all__ = ["create_filevisor_filesystem"]
