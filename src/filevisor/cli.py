@@ -40,8 +40,11 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "inspect":
+            import mailcpu.data_ground  # fail before network acquisition if the optional E-CPU adapter is absent
             from .integrations.ecpu import build_data_ground
             from .contracts import ObservationReceipt
+            if args.length > 65_536:
+                raise ValueError("inspect windows are limited to 65,536 bytes")
             source = RemoteHTTPSource(args.url, allowed_hosts=set(args.allow_host))
             observation = source.read_range(args.offset, args.length)
             descriptor = source.describe()
