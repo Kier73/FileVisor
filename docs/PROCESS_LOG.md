@@ -467,3 +467,9 @@ CI run 47566909901 is currently exercising the new test. The measured range redu
 
 DuckDB remains the query planner and Parquet decoder. FileVisor owns source identity, revision pinning, range admission, budgets, and evidence. This is a local query engine over remote bytes, not remote SQL execution at the storage host. The adapter is intentionally optional and read-only.
 
+
+### DuckDB fsspec protocol refinement
+
+The first run with DuckDB/fsspec installed reached the new integration test and showed that DuckDB calls the filesystem's modified() method during Parquet discovery. The custom filesystem had not implemented it. Added modified() using the origin's Last-Modified value when available; otherwise it returns a stable epoch sentinel while source_id/revision_id remain the authoritative identity. The filesystem now also records a FileVisor ObservationReceipt for the one-byte bootstrap and every acquired range, exposed through filesystem.to_dict().
+
+The next run will verify the complete query and receipt path.
