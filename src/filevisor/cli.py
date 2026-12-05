@@ -52,10 +52,13 @@ def main(argv=None) -> int:
             result = adapter.candidate_views()
             selected = None
             verified = None
+            interactable = None
             if args.lens:
                 claim = adapter.interpret(args.lens)
                 selected = claim.to_dict()
                 verified = adapter.verify_interpretation(claim)
+                from .interactables import render_interactable
+                interactable = render_interactable(adapter, claim)
             receipt = ObservationReceipt.create(
                 source_id=descriptor.source_id,
                 revision_id=descriptor.revision_id,
@@ -78,6 +81,7 @@ def main(argv=None) -> int:
                 "candidate_views": result,
                 "interpretation_selected": selected,
                 "interpretation_verified": verified,
+                "interactable": interactable,
                 "receipt": receipt.to_dict(),
                 "retention": "ephemeral-inline",
             })
