@@ -165,8 +165,9 @@ The first executable slice now exists under src/filevisor/:
 - progressive plan, evidence, result and receipt events;
 - JSONL CLI with describe, read, and bounded inspect commands;
 - tokenized loopback PDF.js range viewer with a custom explicit Range transport;
-- optional bridges tested against pinned VL-64, Structural-Vision, and E-CPU source revisions;
-- an optional E-CPU candidate-lens adapter, with caller-controlled retention of only selected observed windows through its page-backed object store.
+- optional bridges tested against pinned VL-I, VL-64, Structural-Vision, and E-CPU source revisions;
+- an optional E-CPU candidate-lens adapter, with caller-controlled retention of only selected observed windows through its page-backed object store;
+- a VL-I qualified shard-range adapter that supplies FileVisor-pinned HTTPS ranges to VL-I's existing pretrained range memory.
 
 The current CI has separate core, pinned cross-repository, live HTTPS range-smoke, range-vs-full benchmark, and real-browser PDF.js jobs. The Chromium PDF test rendered pages 1 and 2 of a 674,629-byte pinned PDF using nine explicit range GETs (609,093 response-body bytes; no full-body GET). This is a fixture-specific result, not a general performance guarantee. Parquet, Safetensors, adaptive observation, generated interactables, and general memory/re-entry remain later phases; explicit E-CPU observation-window retention is the current memory bridge.
 
