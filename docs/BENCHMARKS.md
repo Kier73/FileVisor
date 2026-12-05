@@ -116,7 +116,7 @@ This verifies the cross-repository memory path and source-reuse behavior on a sy
 **Query:** `SELECT sum(value) FROM read_parquet('filevisor://fixture.parquet') WHERE id < 1000`  
 **Expected and observed result:** 999,000  
 **Integration:** DuckDB Python + fsspec FileVisor filesystem + RemoteHTTPSource fake range origin.  
-**CI run:** [47567112413](https://github.com/Kier73/FileVisor/actions/runs/47567112413)
+**CI run:** [47567123023](https://github.com/Kier73/FileVisor/actions/runs/47567123023)
 
 | Measurement | Result |
 |---|---:|
