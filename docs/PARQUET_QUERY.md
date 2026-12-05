@@ -90,3 +90,17 @@ Compare the query result to a local full-file baseline and record:
 - source revision and range receipts.
 
 The important invariant is that DuckDB's random-access reads still pass through FileVisor's source identity, revision, evidence, and resource-budget boundary.
+
+## Current synthetic verification
+
+The CI fixture contains 100,000 rows, three columns, 10,000-row groups, and an uncompressed payload column. The query projects id/value, filters id < 1000, and returns sum(value)=999,000.
+
+- Object size: 27,614,019 bytes.
+- FileVisor response-body bytes: 196,671.
+- Five explicit range requests; zero full-body GETs.
+- 99.288% fewer response-body bytes than a full-object transfer.
+- One exact ObservationReceipt per acquired range.
+- A 4 MiB cumulative budget is enforced; the query completes below it.
+
+This verifies the query adapter against a deterministic synthetic object. It does not predict transfer costs for every Parquet layout or query.
+
