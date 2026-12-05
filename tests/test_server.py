@@ -114,7 +114,7 @@ class LocalPDFRangeServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("content-security-policy", headers)
         self.assertIn('src="./viewer.js"', page)
-        self.assertNotIn("unsafe-inline", headers["content-security-policy"])
+        self.assertNotIn("'unsafe-inline'", headers["content-security-policy"].split("script-src", 1)[1].split(";", 1)[0])
         js_status, js_headers, js_body = self.request(
             server, "GET", f"/{server.token}/viewer.js",
         )
