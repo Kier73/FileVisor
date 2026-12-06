@@ -5,6 +5,7 @@ from .contracts import (
     ResourceBudget, RevisionPin, SourceChangedError, SourceDescriptor,
 )
 from .http_range import RemoteHTTPSource
+from .journal import JournalCheckpoint, JournalError, JournalFrame, JournalReader, JournalWriter
 from .observer import observe_range
 from .server import LocalPDFRangeServer
 
@@ -13,4 +14,5 @@ __all__ = [
     "ProtocolError", "RangeNotSatisfiable", "RangeNotSupported",
     "RangeObservation", "RemoteHTTPSource", "ResourceBudget", "RevisionPin",
     "SourceChangedError", "SourceDescriptor", "observe_range", "LocalPDFRangeServer",
+    "JournalCheckpoint", "JournalError", "JournalFrame", "JournalReader", "JournalWriter",
 ]
