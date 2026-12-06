@@ -1,0 +1,211 @@
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+
+from filevisor.artifacts import (
+    ArtifactIntegrityError,
+    ArtifactMissingError,
+    ArtifactNotRetained,
+    ArtifactQuotaExceeded,
+    ArtifactStore,
+    ObservationLedger,
+    ObservationRecord,
+    ObservationReuseError,
+    iter_observation_records,
+)
+from filevisor.contracts import ObservationReceipt, RevisionPin
+from filevisor.journal import JournalReader, JournalWriter
+
+
+DATA = b"selected remote byte window"
+
+
+def make_receipt(data=DATA, *, strength="strong"):
+    start = 128
+    return ObservationReceipt.create(
+        source_id="a" * 64,
+        revision_id="b" * 64,
+        locator={"start": start, "end": start + len(data) - 1},
+        result_digest=hashlib.sha256(data).hexdigest(),
+        epistemic_status="exact",
+        evidence_scope="verified-range",
+        resources={"bytes_read": len(data), "requests": 1},
+        revision_strength=strength,
+    )
+
+
+class ArtifactStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.store = ArtifactStore(self.root / "artifacts")
+
+    def test_content_addressing_deduplicates_identical_bytes(self):
+        first = self.store.put(DATA)
+        second = self.store.put(DATA)
+        self.assertEqual(first, second)
+        self.assertEqual(first.sha256, hashlib.sha256(DATA).hexdigest())
+        self.assertEqual(self.store.get(first), DATA)
+        self.assertEqual(self.store.used_bytes, len(DATA))
+
+    def test_missing_object_is_distinguished(self):
+        ref = self.store.put(DATA)
+        path = self.store._path_for(ref.sha256)
+        path.unlink()
+        with self.assertRaises(ArtifactMissingError):
+            self.store.get(ref)
+
+    def test_tampered_object_is_refused(self):
+        ref = self.store.put(DATA)
+        self.store._path_for(ref.sha256).write_bytes(b"tampered")
+        with self.assertRaises(ArtifactIntegrityError):
+            self.store.get(ref)
+
+    def test_object_and_total_quotas_are_enforced(self):
+        store = ArtifactStore(
+            self.root / "limited",
+            max_object_bytes=4,
+            max_total_bytes=8,
+        )
+        with self.assertRaises(ArtifactQuotaExceeded):
+            store.put(b"12345")
+        first = store.put(b"1234")
+        store.put(b"5678")
+        self.assertEqual(store.used_bytes, 8)
+        self.assertEqual(store.put(b"1234"), first)
+        with self.assertRaises(ArtifactQuotaExceeded):
+            store.put(b"x")
+
+    def test_non_bytes_are_rejected(self):
+        with self.assertRaises(TypeError):
+            self.store.put(bytearray(DATA))
+
+
+class ObservationLedgerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.data_path = self.root / "events.fvjr"
+        self.index_path = self.root / "events.fvji"
+        self.writer = JournalWriter(self.data_path, self.index_path)
+        self.addCleanup(self.writer.close)
+        self.store = ArtifactStore(self.root / "artifacts")
+        self.ledger = ObservationLedger(self.writer, self.store)
+        self.receipt = make_receipt()
+
+    def test_default_no_retention_records_receipt_but_not_payload(self):
+        record = self.ledger.record(
+            self.receipt, logical_time=1, data=DATA,
+        )
+        self.assertIsNone(record.artifact)
+        self.assertEqual(self.store.used_bytes, 0)
+        self.assertEqual(list((self.root / "artifacts" / "objects").rglob("*")), [])
+        journal_bytes = self.data_path.read_bytes()
+        self.assertNotIn(DATA, journal_bytes)
+        with JournalReader(self.data_path, self.index_path) as reader:
+            recovered = list(iter_observation_records(reader))
+        self.assertEqual(recovered, [record])
+        self.assertTrue(recovered[0].verify())
+
+    def test_explicit_retention_stores_and_resolves_selected_window(self):
+        record = self.ledger.record(
+            self.receipt, logical_time=1, data=DATA, retain=True,
+        )
+        self.assertIsNotNone(record.artifact)
+        self.assertEqual(self.store.get(record.artifact), DATA)
+        pin = RevisionPin("a" * 64, "b" * 64, "strong")
+        self.assertEqual(
+            self.ledger.read_retained(record, current_revision=pin),
+            DATA,
+        )
+
+    def test_retention_is_rejected_when_data_or_store_is_missing(self):
+        with self.assertRaises(ObservationReuseError):
+            self.ledger.record(
+                self.receipt, logical_time=1, retain=True,
+            )
+        ledger_without_store = ObservationLedger(self.writer)
+        with self.assertRaises(ArtifactNotRetained):
+            ledger_without_store.record(
+                self.receipt, logical_time=2, data=DATA, retain=True,
+            )
+
+    def test_bytes_must_match_the_receipt_even_without_retention(self):
+        with self.assertRaises(ObservationReuseError):
+            self.ledger.record(
+                self.receipt, logical_time=1, data=b"different",
+            )
+        self.assertEqual(self.store.used_bytes, 0)
+
+    def test_stale_or_wrong_source_pins_cannot_reuse_artifacts(self):
+        record = self.ledger.record(
+            self.receipt, logical_time=1, data=DATA, retain=True,
+        )
+        stale = RevisionPin("a" * 64, "c" * 64, "strong")
+        wrong_source = RevisionPin("d" * 64, "b" * 64, "strong")
+        with self.assertRaises(ObservationReuseError):
+            self.ledger.read_retained(record, current_revision=stale)
+        with self.assertRaises(ObservationReuseError):
+            self.ledger.read_retained(record, current_revision=wrong_source)
+
+    def test_weak_revision_requires_explicit_permission(self):
+        receipt = make_receipt(strength="weak")
+        record = self.ledger.record(
+            receipt, logical_time=1, data=DATA, retain=True,
+        )
+        pin = RevisionPin("a" * 64, "b" * 64, "weak")
+        with self.assertRaises(ObservationReuseError):
+            self.ledger.read_retained(record, current_revision=pin)
+        self.assertEqual(
+            self.ledger.read_retained(
+                record, current_revision=pin, allow_weak_revision=True,
+            ),
+            DATA,
+        )
+
+    def test_unknown_revision_strength_is_never_reusable(self):
+        receipt = make_receipt(strength="unknown")
+        record = self.ledger.record(
+            receipt, logical_time=1, data=DATA, retain=True,
+        )
+        pin = RevisionPin("a" * 64, "b" * 64, "unknown")
+        with self.assertRaises(ObservationReuseError):
+            self.ledger.read_retained(
+                record, current_revision=pin, allow_weak_revision=True,
+            )
+
+    def test_missing_retained_artifact_is_not_mistaken_for_recoverable_state(self):
+        record = self.ledger.record(
+            self.receipt, logical_time=1, data=DATA, retain=True,
+        )
+        self.store._path_for(record.artifact.sha256).unlink()
+        pin = RevisionPin("a" * 64, "b" * 64, "strong")
+        with self.assertRaises(ArtifactMissingError):
+            self.ledger.read_retained(record, current_revision=pin)
+
+    def test_record_digest_detects_modified_metadata(self):
+        record = self.ledger.record(
+            self.receipt, logical_time=1, data=DATA, retain=True,
+        )
+        changed = record.to_dict()
+        changed["record_digest"] = "0" * 64
+        with self.assertRaises(ObservationReuseError):
+            ObservationRecord.from_dict(changed)
+
+    def test_journal_record_contains_reference_not_source_payload(self):
+        self.ledger.record(
+            self.receipt, logical_time=1, data=DATA, retain=True,
+        )
+        self.writer.close()
+        raw = self.data_path.read_bytes()
+        self.assertNotIn(DATA, raw)
+        with JournalReader(self.data_path, self.index_path) as reader:
+            recovered = list(iter_observation_records(reader))
+        self.assertEqual(recovered[0].artifact.sha256, hashlib.sha256(DATA).hexdigest())
+
+
+if __name__ == "__main__":
+    unittest.main()

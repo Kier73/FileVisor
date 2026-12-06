@@ -1,0 +1,433 @@
+"""Explicit content-addressed artifacts and revision-bound observation records.
+
+The object store is deliberately separate from the event journal. The journal
+records provenance and optional object references; it never embeds source bytes.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+import os
+from pathlib import Path
+import re
+import stat
+import tempfile
+import threading
+from typing import Any, Iterator, Mapping
+
+from .contracts import (
+    FileVisorError,
+    ObservationReceipt,
+    RevisionPin,
+    digest,
+)
+from .journal import JournalReader, JournalWriter
+
+
+_HEX_256 = re.compile(r"[0-9a-f]{64}\Z")
+_ARTIFACT_SCHEMA = "filevisor.artifact-ref.v1"
+_OBSERVATION_SCHEMA = "filevisor.observation-record.v1"
+_OBSERVATION_EVENT = "observation.recorded"
+
+
+class ArtifactStoreError(FileVisorError):
+    """Artifact storage, quota, or integrity failure."""
+
+
+class ArtifactMissingError(ArtifactStoreError):
+    """A referenced retained artifact is not present."""
+
+
+class ArtifactIntegrityError(ArtifactStoreError):
+    """A retained object does not match its content-addressed identity."""
+
+
+class ArtifactQuotaExceeded(ArtifactStoreError):
+    """An explicit retention request would exceed a configured quota."""
+
+
+class ArtifactNotRetained(ArtifactStoreError):
+    """An observation has no retained byte artifact."""
+
+
+class ObservationReuseError(ArtifactStoreError):
+    """An observation cannot be reused under the supplied source revision."""
+
+
+@dataclass(frozen=True)
+class ArtifactRef:
+    """Immutable reference to one SHA-256-addressed byte object."""
+
+    sha256: str
+    byte_count: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.sha256, str) or not _HEX_256.fullmatch(self.sha256):
+            raise ValueError("artifact sha256 must be 64 lowercase hexadecimal characters")
+        if type(self.byte_count) is not int or self.byte_count < 0:
+            raise ValueError("artifact byte_count must be a non-negative integer")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema": _ARTIFACT_SCHEMA,
+            "sha256": self.sha256,
+            "byte_count": self.byte_count,
+        }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> "ArtifactRef":
+        if not isinstance(value, Mapping) or set(value) != {"schema", "sha256", "byte_count"}:
+            raise ArtifactIntegrityError("artifact reference schema mismatch")
+        if value["schema"] != _ARTIFACT_SCHEMA:
+            raise ArtifactIntegrityError("unsupported artifact reference schema")
+        try:
+            return cls(value["sha256"], value["byte_count"])
+        except (TypeError, ValueError) as exc:
+            raise ArtifactIntegrityError("invalid artifact reference") from exc
+
+
+class ArtifactStore:
+    """Bounded, thread-safe, content-addressed storage for explicitly retained bytes.
+
+    The quota is enforced within one process. A shared multi-process or
+    multi-host store needs an external quota/locking authority before use.
+    """
+
+    def __init__(
+        self,
+        root: str | Path,
+        *,
+        max_object_bytes: int = 16_777_216,
+        max_total_bytes: int = 134_217_728,
+    ) -> None:
+        for name, value in (
+            ("max_object_bytes", max_object_bytes),
+            ("max_total_bytes", max_total_bytes),
+        ):
+            if type(value) is not int or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        self.root = Path(root)
+        self.objects_dir = self.root / "objects"
+        self.objects_dir.mkdir(parents=True, exist_ok=True)
+        if self.objects_dir.is_symlink() or not self.objects_dir.is_dir():
+            raise ArtifactIntegrityError("artifact objects path must be a real directory")
+        self.max_object_bytes = max_object_bytes
+        self.max_total_bytes = max_total_bytes
+        self._lock = threading.RLock()
+
+    def _path_for(self, sha256: str) -> Path:
+        if not isinstance(sha256, str) or not _HEX_256.fullmatch(sha256):
+            raise ArtifactIntegrityError("invalid artifact digest")
+        return self.objects_dir / sha256[:2] / sha256[2:]
+
+    def _used_bytes(self) -> int:
+        total = 0
+        for current, directories, files in os.walk(self.objects_dir, followlinks=False):
+            base = Path(current)
+            for name in directories:
+                path = base / name
+                if path.is_symlink():
+                    raise ArtifactIntegrityError("symlink found in artifact store")
+            for name in files:
+                path = base / name
+                try:
+                    info = path.lstat()
+                except FileNotFoundError:
+                    continue
+                if not stat.S_ISREG(info.st_mode):
+                    raise ArtifactIntegrityError("non-regular file found in artifact store")
+                total += info.st_size
+        return total
+
+    @property
+    def used_bytes(self) -> int:
+        """Return the physical bytes currently occupying the objects directory."""
+        with self._lock:
+            return self._used_bytes()
+
+    def put(self, data: bytes) -> ArtifactRef:
+        """Persist bytes explicitly and return their immutable content address."""
+        if not isinstance(data, bytes):
+            raise TypeError("artifact data must be bytes")
+        if len(data) > self.max_object_bytes:
+            raise ArtifactQuotaExceeded("artifact exceeds maximum object size")
+        sha256 = hashlib.sha256(data).hexdigest()
+        ref = ArtifactRef(sha256, len(data))
+        target = self._path_for(sha256)
+
+        with self._lock:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.parent.is_symlink() or not target.parent.is_dir():
+                raise ArtifactIntegrityError("artifact shard path must be a real directory")
+            if target.is_symlink():
+                raise ArtifactIntegrityError("artifact target must not be a symlink")
+            if target.exists():
+                self._read_verified(target, ref)
+                return ref
+            if self._used_bytes() + len(data) > self.max_total_bytes:
+                raise ArtifactQuotaExceeded("artifact store total-byte quota exceeded")
+
+            fd, temporary_name = tempfile.mkstemp(prefix=".tmp-", dir=target.parent)
+            temporary = Path(temporary_name)
+            try:
+                with os.fdopen(fd, "wb") as stream:
+                    stream.write(data)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                # A rename publishes only a complete, already-fsynced object.
+                os.replace(temporary, target)
+                self._fsync_directory(target.parent)
+            except Exception:
+                temporary.unlink(missing_ok=True)
+                raise
+
+            self._read_verified(target, ref)
+            return ref
+
+    def _read_verified(self, path: Path, ref: ArtifactRef) -> bytes:
+        try:
+            info = path.lstat()
+        except FileNotFoundError as exc:
+            raise ArtifactMissingError("retained artifact is missing") from exc
+        if not stat.S_ISREG(info.st_mode):
+            raise ArtifactIntegrityError("retained artifact is not a regular file")
+        if info.st_size != ref.byte_count or info.st_size > self.max_object_bytes:
+            raise ArtifactIntegrityError("retained artifact length mismatch")
+        data = path.read_bytes()
+        if len(data) != ref.byte_count or hashlib.sha256(data).hexdigest() != ref.sha256:
+            raise ArtifactIntegrityError("retained artifact digest mismatch")
+        return data
+
+    def get(self, ref: ArtifactRef) -> bytes:
+        """Read an artifact only after verifying its length and content digest."""
+        if not isinstance(ref, ArtifactRef):
+            raise TypeError("ref must be an ArtifactRef")
+        if ref.byte_count > self.max_object_bytes:
+            raise ArtifactIntegrityError("artifact reference exceeds this store's object limit")
+        path = self._path_for(ref.sha256)
+        with self._lock:
+            if path.is_symlink():
+                raise ArtifactIntegrityError("artifact target must not be a symlink")
+            return self._read_verified(path, ref)
+
+    @staticmethod
+    def _fsync_directory(path: Path) -> None:
+        """Best-effort directory sync after atomic publication."""
+        try:
+            descriptor = os.open(path, os.O_RDONLY)
+        except OSError:
+            return
+        try:
+            os.fsync(descriptor)
+        except OSError:
+            pass
+        finally:
+            os.close(descriptor)
+
+
+@dataclass(frozen=True)
+class ObservationRecord:
+    """Receipt plus an optional reference to the exact retained observed window."""
+
+    receipt: ObservationReceipt
+    artifact: ArtifactRef | None = None
+    record_digest: str = ""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.receipt, ObservationReceipt):
+            raise TypeError("receipt must be an ObservationReceipt")
+        if not self.receipt.verify():
+            raise ObservationReuseError("observation receipt failed verification")
+        locator = self.receipt.locator
+        if not isinstance(locator, Mapping) or set(locator) != {"start", "end"}:
+            raise ObservationReuseError("byte observation locator must contain exactly start and end")
+        start, end = locator["start"], locator["end"]
+        if type(start) is not int or type(end) is not int or start < 0 or end < start:
+            raise ObservationReuseError("observation byte coordinates are invalid")
+        if not _HEX_256.fullmatch(self.receipt.source_id):
+            raise ObservationReuseError("observation source identity is invalid")
+        if not _HEX_256.fullmatch(self.receipt.revision_id):
+            raise ObservationReuseError("observation revision identity is invalid")
+        if not _HEX_256.fullmatch(self.receipt.result_digest):
+            raise ObservationReuseError("observation result digest is invalid")
+        if self.artifact is not None:
+            if not isinstance(self.artifact, ArtifactRef):
+                raise TypeError("artifact must be an ArtifactRef or None")
+            expected_bytes = end - start + 1
+            if (
+                self.artifact.sha256 != self.receipt.result_digest
+                or self.artifact.byte_count != expected_bytes
+            ):
+                raise ObservationReuseError("artifact does not identify the exact observed window")
+
+        expected = digest("filevisor.observation-record.v1", self._body())
+        if self.record_digest:
+            if not isinstance(self.record_digest, str) or self.record_digest != expected:
+                raise ObservationReuseError("observation record digest mismatch")
+        else:
+            object.__setattr__(self, "record_digest", expected)
+
+    def _body(self) -> dict[str, Any]:
+        return {
+            "schema": _OBSERVATION_SCHEMA,
+            "receipt": self.receipt.to_dict(),
+            "artifact": None if self.artifact is None else self.artifact.to_dict(),
+        }
+
+    def verify(self) -> bool:
+        try:
+            return (
+                self.receipt.verify()
+                and self.record_digest == digest("filevisor.observation-record.v1", self._body())
+            )
+        except (TypeError, ValueError):
+            return False
+
+    def to_dict(self) -> dict[str, Any]:
+        if not self.verify():
+            raise ObservationReuseError("observation record failed verification")
+        return {**self._body(), "record_digest": self.record_digest}
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> "ObservationRecord":
+        expected_fields = {"schema", "receipt", "artifact", "record_digest"}
+        if not isinstance(value, Mapping) or set(value) != expected_fields:
+            raise ObservationReuseError("observation record schema mismatch")
+        if value["schema"] != _OBSERVATION_SCHEMA:
+            raise ObservationReuseError("unsupported observation record schema")
+        raw_receipt = value["receipt"]
+        receipt_fields = {
+            "source_id", "revision_id", "locator", "result_digest",
+            "epistemic_status", "evidence_scope", "resources",
+            "revision_strength", "receipt_digest",
+        }
+        if not isinstance(raw_receipt, Mapping) or set(raw_receipt) != receipt_fields:
+            raise ObservationReuseError("observation receipt schema mismatch")
+        try:
+            receipt = ObservationReceipt(**dict(raw_receipt))
+            raw_artifact = value["artifact"]
+            artifact = None if raw_artifact is None else ArtifactRef.from_dict(raw_artifact)
+            return cls(receipt, artifact, value["record_digest"])
+        except (TypeError, ValueError) as exc:
+            if isinstance(exc, ObservationReuseError):
+                raise
+            raise ObservationReuseError("invalid observation record") from exc
+
+
+class ObservationLedger:
+    """Append observation metadata to the verified journal; retain bytes only on request."""
+
+    def __init__(
+        self,
+        journal: JournalWriter,
+        artifact_store: ArtifactStore | None = None,
+    ) -> None:
+        if not isinstance(journal, JournalWriter):
+            raise TypeError("journal must be a JournalWriter")
+        if artifact_store is not None and not isinstance(artifact_store, ArtifactStore):
+            raise TypeError("artifact_store must be an ArtifactStore or None")
+        self.journal = journal
+        self.artifact_store = artifact_store
+
+    def record(
+        self,
+        receipt: ObservationReceipt,
+        *,
+        logical_time: int,
+        data: bytes | None = None,
+        retain: bool = False,
+    ) -> ObservationRecord:
+        """Record a verified byte-window receipt; retain its bytes only when retain=True."""
+        if not isinstance(receipt, ObservationReceipt) or not receipt.verify():
+            raise ObservationReuseError("cannot record an invalid observation receipt")
+        if type(logical_time) is not int or logical_time < 0:
+            raise ValueError("logical_time must be a non-negative integer")
+        if type(retain) is not bool:
+            raise TypeError("retain must be a Boolean")
+        if data is not None:
+            if not isinstance(data, bytes):
+                raise TypeError("observation data must be bytes")
+            if hashlib.sha256(data).hexdigest() != receipt.result_digest:
+                raise ObservationReuseError("observation bytes do not match receipt digest")
+        artifact = None
+        if retain:
+            if data is None:
+                raise ObservationReuseError("explicit retention requires the observed bytes")
+            if self.artifact_store is None:
+                raise ArtifactNotRetained("no artifact store is configured")
+            artifact = self.artifact_store.put(data)
+
+        record = ObservationRecord(receipt, artifact)
+        # The event contains provenance and an optional digest reference, never payload bytes.
+        self.journal.append(
+            logical_time,
+            {"kind": _OBSERVATION_EVENT, "record": record.to_dict()},
+        )
+        return record
+
+    def read_retained(
+        self,
+        record: ObservationRecord,
+        *,
+        current_revision: RevisionPin,
+        allow_weak_revision: bool = False,
+    ) -> bytes:
+        """Resolve retained bytes only against a freshly revalidated matching source pin.
+
+        Strong revision validators are required by default. Weak validators may
+        be opted into explicitly; unknown-strength revisions are never reusable.
+        """
+        if not isinstance(record, ObservationRecord) or not record.verify():
+            raise ObservationReuseError("observation record failed verification")
+        if record.artifact is None:
+            raise ArtifactNotRetained("observation metadata exists but its bytes were not retained")
+        if self.artifact_store is None:
+            raise ArtifactNotRetained("no artifact store is configured")
+        if not isinstance(current_revision, RevisionPin):
+            raise TypeError("current_revision must be a RevisionPin")
+        if type(allow_weak_revision) is not bool:
+            raise TypeError("allow_weak_revision must be a Boolean")
+
+        receipt = record.receipt
+        if current_revision.source_id != receipt.source_id:
+            raise ObservationReuseError("observation belongs to a different source")
+        if current_revision.revision_id != receipt.revision_id:
+            raise ObservationReuseError("source revision changed; re-observation is required")
+
+        old_strength = receipt.revision_strength
+        new_strength = current_revision.strength
+        if old_strength == "unknown" or new_strength == "unknown":
+            raise ObservationReuseError("unknown-strength source revisions cannot authorize reuse")
+        if old_strength != new_strength:
+            raise ObservationReuseError("source revision strength changed; revalidation is required")
+        if old_strength != "strong" and not allow_weak_revision:
+            raise ObservationReuseError("weak source revisions require explicit reuse permission")
+
+        return self.artifact_store.get(record.artifact)
+
+
+def iter_observation_records(reader: JournalReader) -> Iterator[ObservationRecord]:
+    """Yield verified observation records from a journal reader without execution."""
+    if not isinstance(reader, JournalReader):
+        raise TypeError("reader must be a JournalReader")
+    for frame in reader.frames():
+        if frame.payload.get("kind") == _OBSERVATION_EVENT:
+            raw = frame.payload.get("record")
+            if not isinstance(raw, Mapping):
+                raise ObservationReuseError("journal observation event has no record object")
+            yield ObservationRecord.from_dict(raw)
+
+
+__all__ = [
+    "ArtifactStoreError",
+    "ArtifactMissingError",
+    "ArtifactIntegrityError",
+    "ArtifactQuotaExceeded",
+    "ArtifactNotRetained",
+    "ObservationReuseError",
+    "ArtifactRef",
+    "ArtifactStore",
+    "ObservationRecord",
+    "ObservationLedger",
+    "iter_observation_records",
+]

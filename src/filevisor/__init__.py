@@ -7,6 +7,19 @@ from .contracts import (
 from .http_range import RemoteHTTPSource
 from .journal import JournalCheckpoint, JournalError, JournalFrame, JournalReader, JournalWriter
 from .observer import observe_range
+from .artifacts import (
+    ArtifactStoreError,
+    ArtifactMissingError,
+    ArtifactIntegrityError,
+    ArtifactQuotaExceeded,
+    ArtifactNotRetained,
+    ArtifactRef,
+    ArtifactStore,
+    ObservationRecord,
+    ObservationLedger,
+    ObservationReuseError,
+    iter_observation_records,
+)
 from .server import LocalPDFRangeServer
 
 __all__ = [
@@ -15,4 +28,8 @@ __all__ = [
     "RangeObservation", "RemoteHTTPSource", "ResourceBudget", "RevisionPin",
     "SourceChangedError", "SourceDescriptor", "observe_range", "LocalPDFRangeServer",
     "JournalCheckpoint", "JournalError", "JournalFrame", "JournalReader", "JournalWriter",
+    "ArtifactStoreError", "ArtifactMissingError", "ArtifactIntegrityError",
+    "ArtifactQuotaExceeded", "ArtifactNotRetained", "ArtifactRef", "ArtifactStore",
+    "ObservationRecord", "ObservationLedger", "ObservationReuseError",
+    "iter_observation_records",
 ]
