@@ -148,35 +148,53 @@ class JournalWriter:
                checkpoint: JournalCheckpoint | Mapping[str, Any], *,
                max_frame_bytes: int = MAX_FRAME_BYTES) -> "JournalWriter":
         """Verify the checkpointed prefix, then truncate only the uncommitted suffix."""
-        cp = checkpoint if isinstance(checkpoint, JournalCheckpoint) else JournalCheckpoint.from_dict(checkpoint)
+        cp = JournalCheckpoint.from_dict(
+            checkpoint.to_dict() if isinstance(checkpoint, JournalCheckpoint) else checkpoint
+        )
         data = Path(data_path)
         index = Path(index_path)
         with JournalReader(data, index, max_frame_bytes=max_frame_bytes) as reader:
-            reader.verify()
             if cp.data_offset < HEADER.size or cp.index_offset < HEADER.size:
                 raise JournalError("checkpoint precedes journal header")
             if cp.data_offset > data.stat().st_size or cp.index_offset > index.stat().st_size:
                 raise JournalError("checkpoint extends beyond journal")
-            frames = list(reader.frames())
-            prefix = frames[:cp.sequence]
-            if len(prefix) != cp.sequence:
-                raise JournalError("checkpoint sequence exceeds verified journal")
-            if prefix:
-                last = prefix[-1]
-                if (last.receipt != cp.previous_receipt or last.logical_time != cp.last_time):
-                    raise JournalError("checkpoint does not identify the verified prefix")
-            elif cp.previous_receipt != ZERO_RECEIPT or cp.last_time != 0:
-                raise JournalError("empty checkpoint has non-genesis state")
+            # Verify only the committed prefix. A torn/uncommitted suffix after
+            # this boundary is deliberately discarded during recovery.
+            reader._data.seek(HEADER.size)
             expected_data = HEADER.size
             expected_index = HEADER.size
-            for frame in prefix:
-                encoded = _canonical(frame.payload)
-                expected_data += RECORD.size + len(encoded)
+            previous = ZERO_RECEIPT
+            last_time = 0
             for sequence in range(cp.sequence):
+                raw = reader._data.read(RECORD.size)
+                if len(raw) != RECORD.size:
+                    raise JournalError("checkpoint sequence exceeds verified journal")
+                actual_sequence, logical_time, length, receipt = RECORD.unpack(raw)
+                if actual_sequence != sequence or length > max_frame_bytes or logical_time < last_time:
+                    raise JournalError("checkpointed journal frame is invalid")
+                encoded = reader._data.read(length)
+                if len(encoded) != length:
+                    raise JournalError("truncated checkpointed journal payload")
+                try:
+                    payload = json.loads(encoded.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise JournalError("invalid checkpointed payload") from exc
+                if not isinstance(payload, dict) or _canonical(payload) != encoded:
+                    raise JournalError("checkpointed payload is not canonical")
+                if receipt != _receipt(previous, sequence, logical_time, encoded):
+                    raise JournalError("checkpointed receipt chain mismatch")
                 if sequence % reader.stride == 0:
                     expected_index += INDEX_ENTRY.size
-            if cp.data_offset != expected_data or cp.index_offset != expected_index:
-                raise JournalError("checkpoint offsets do not match verified prefix")
+                    index_entry = reader._index.read(INDEX_ENTRY.size)
+                    expected = INDEX_ENTRY.pack(sequence, logical_time, expected_data)
+                    if index_entry != expected:
+                        raise JournalError("checkpointed sparse index mismatch")
+                expected_data += RECORD.size + length
+                previous = receipt
+                last_time = logical_time
+            if (cp.data_offset != expected_data or cp.index_offset != expected_index
+                    or cp.previous_receipt != previous or cp.last_time != last_time):
+                raise JournalError("checkpoint does not identify the verified prefix")
             stride = reader.stride
         writer = cls.__new__(cls)
         writer.data_path = data
@@ -279,6 +297,7 @@ class JournalReader:
         self._data.seek(HEADER.size)
         expected_sequence = 0
         previous = ZERO_RECEIPT
+        last_time = 0
         while True:
             header = self._data.read(RECORD.size)
             if not header:
@@ -286,8 +305,9 @@ class JournalReader:
             if len(header) != RECORD.size:
                 raise JournalError("truncated journal frame header")
             sequence, logical_time, length, receipt = RECORD.unpack(header)
-            if sequence != expected_sequence or length > self.max_frame_bytes:
-                raise JournalError("journal sequence or frame size invalid")
+            if (sequence != expected_sequence or length > self.max_frame_bytes
+                    or logical_time < last_time):
+                raise JournalError("journal sequence, time, or frame size invalid")
             encoded = self._data.read(length)
             if len(encoded) != length:
                 raise JournalError("truncated journal frame payload")
@@ -302,6 +322,7 @@ class JournalReader:
                 raise JournalError("journal receipt chain mismatch")
             yield JournalFrame(sequence, logical_time, payload, receipt)
             previous = receipt
+            last_time = logical_time
             expected_sequence += 1
 
     def verify(self) -> int:
