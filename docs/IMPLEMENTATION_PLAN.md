@@ -20,15 +20,15 @@ Remaining: reference-aware garbage collection, encryption/access control, expiry
 
 ### R2 — Interpreter session contract (first checkpoint slice implemented)
 
-src/filevisor/sessions.py defines an immutable checkpoint envelope binding an opaque interpreter snapshot artifact to a journal checkpoint, interpreter/backend fingerprint, source revision pins, logical time, and transport/result cursors. Restore validation checks checkpoint integrity, backend identity, exact dependency-pin set, revision/validator compatibility before returning snapshot bytes. Weak pins require explicit permission; unknown pins never authorize restore.
+src/filevisor/sessions.py defines an immutable checkpoint envelope binding an opaque interpreter snapshot artifact to a journal checkpoint, interpreter/backend fingerprint, source revision pins, logical time, and transport/result cursors. Restore validates integrity and dependencies before returning snapshot bytes. It does not deserialize interpreter state or perform network revalidation; caller-supplied pins must come from fresh revalidation.
 
-Validation returns bytes only. It does not deserialize or execute interpreter state, perform network revalidation, or replay operations. The caller must supply pins obtained through fresh source revalidation.
+Remaining: interpreter-owned snapshot schemas and migrations; concrete DuckDB and PDF session adapters; durable checkpoint discovery.
 
-Remaining: interpreter-owned snapshot schemas and migrations; concrete DuckDB and PDF session adapters; durable checkpoint discovery alongside journal checkpoints.
+### R3 — Semantic operation/effect ledger (first pure-operation slice implemented)
 
-### R3 — Semantic operation/effect ledger
+src/filevisor/operations.py separates prepared, committed, and published states. Stable identities derive from namespace and idempotency key. Commit stores result bytes as an artifact and journals only its reference. Recovery reconstructs state without invoking the operation. A committed-but-unpublished result can be read and published again without backend re-entry.
 
-Stable operation identities and prepared/committed/published phases. Start with deterministic pure operations. External side effects require idempotency/commit support from the effect owner.
+This ledger is for deterministic operations only. It does not make external side effects idempotent; those require cooperation from the actual effect owner.
 
 ### R4 — Consistent session checkpoint and restore
 

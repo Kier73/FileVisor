@@ -13,6 +13,10 @@ from .artifacts import (
     ObservationRecord, ObservationLedger, ObservationReuseError, iter_observation_records,
 )
 from .sessions import SessionCheckpointError, SessionCheckpoint, SessionCheckpointStore
+from .operations import (
+    OperationLedgerError, OperationResultUnavailable, OperationState,
+    OperationLedger, operation_identity,
+)
 from .server import LocalPDFRangeServer
 
 __all__ = [
@@ -23,5 +27,6 @@ __all__ = [
     "JournalWriter","ArtifactStoreError","ArtifactMissingError","ArtifactIntegrityError",
     "ArtifactQuotaExceeded","ArtifactNotRetained","ArtifactRef","ArtifactStore",
     "ObservationRecord","ObservationLedger","ObservationReuseError","iter_observation_records",
-    "SessionCheckpointError","SessionCheckpoint","SessionCheckpointStore",
+    "SessionCheckpointError","SessionCheckpoint","SessionCheckpointStore","OperationLedgerError",
+    "OperationResultUnavailable","OperationState","OperationLedger","operation_identity",
 ]

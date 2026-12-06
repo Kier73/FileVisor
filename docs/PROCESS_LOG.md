@@ -1,19 +1,16 @@
 
  
-## 2026-12-06 — Session 015: Interpreter checkpoint envelope
+## 2026-12-06 — Session 016: Semantic operation ledger
 
-Added src/filevisor/sessions.py. The immutable checkpoint binds an opaque interpreter snapshot artifact, journal checkpoint frontier, interpreter identity/backend fingerprint, exact source dependency pins, transport/result cursors, and logical time.
+Added src/filevisor/operations.py as the first R3 slice.
 
-Capture validates metadata before publishing snapshot bytes. Restore validation verifies checkpoint digest, backend fingerprint, exact dependency set, revision IDs, strengths, source sizes, and strong ETag values before returning snapshot bytes.
+- Stable operation identities are derived from a namespace and idempotency key.
+- The state machine is prepared -> committed -> published.
+- Commit writes result bytes to the content-addressed artifact store and appends only the artifact reference to the journal.
+- A repeated prepare with the same identity and descriptor is idempotent; reusing the key for a different descriptor is refused.
+- Recovery verifies journal history and reconstructs operation state without calling an interpreter or executor.
+- A committed result remains readable while publication is pending; publication is a separate journal transition.
 
-The method deliberately does not perform network revalidation, deserialize interpreter state, or execute journal events. Current pins must be supplied after fresh revalidation. Weak revisions require explicit opt-in; unknown revisions are never accepted.
+Scope is deliberately limited to deterministic/pure operations. This ledger does not claim to make arbitrary external effects exactly-once. Effect owners must provide their own idempotency/commit authority.
 
-Tests cover round-trip, metadata tampering, missing dependencies/artifacts, backend changes, duplicate dependencies, and revision-strength refusal.
-
-### Algosolve method transfer
-
-A targeted review of Algosolve/algosolve/invariant_taxonomy.py and its routing/calibration design suggests a future FileVisor diagnostic layer: represent each refusal as a typed obstruction with provenance, confidence, and lifecycle, then let a planner rank candidate recovery strategies. Keep taxonomy and heuristics outside authorization. A route prediction is not a source pin, artifact receipt, or permission to replay an operation.
-
-### Next
-
-Connect this checkpoint envelope to a real DuckDB session, then add the semantic operation/effect ledger. The first executable proof should commit a deterministic query result, simulate loss before acknowledgement, and recover the committed result without re-entering DuckDB.
+The next integration test should kill a process after commit and before publication, reopen the journal in a fresh process, and prove that the committed result is returned without executing DuckDB again.
