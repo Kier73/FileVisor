@@ -17,20 +17,23 @@ class OperationLedgerTests(unittest.TestCase):
         return JournalReader(Path(self.temp.name)/"journal.fvjr",Path(self.temp.name)/"journal.fvji")
     def test_commit_recovery_republishes_result_without_execution(self):
         op=self.ledger.prepare("duckdb.query","request-42",{"sql":"SELECT 42"},logical_time=1)
-        committed=self.ledger.commit(op.operation_id,b"42",logical_time=2)
-        reader=self.reopen()
-        resumed_writer=JournalWriter.resume(
-            Path(self.temp.name)/"journal.fvjr",Path(self.temp.name)/"journal.fvji",
-            self._checkpoint,
-        ) if False else None
-        # Recovery can read the verified history and expose the committed result.
-        # No interpreter/backend callable is supplied to or invoked by recovery.
-        with reader:
-            recovered=OperationLedger.recover(reader,self.writer,self.artifacts)
+        self.ledger.commit(op.operation_id,b"42",logical_time=2)
+        checkpoint=self.writer.checkpoint()
+        self.writer.append(3,{"kind":"uncommitted.tail"})
+        self.writer.close()
+        root=Path(self.temp.name)
+        resumed=JournalWriter.resume(root/"journal.fvjr",root/"journal.fvji",checkpoint)
+        self.addCleanup(resumed.close)
+        with JournalReader(root/"journal.fvjr",root/"journal.fvji") as reader:
+            recovered=OperationLedger.recover(reader,resumed,self.artifacts)
         self.assertEqual(recovered.pending_publications()[0].operation_id,op.operation_id)
         self.assertEqual(recovered.read_committed_result(op.operation_id),b"42")
-        published=recovered.publish(op.operation_id,logical_time=3)
+        published=recovered.publish(op.operation_id,logical_time=4)
         self.assertEqual(published.status,"published")
+        with JournalReader(root/"journal.fvjr",root/"journal.fvji") as reader:
+            final=OperationLedger.recover(reader,resumed,self.artifacts)
+        self.assertEqual(final._states[op.operation_id].status,"published")
+
     def test_idempotent_prepare_and_commit(self):
         first=self.ledger.prepare("query","key",{"query":"SELECT 1"},logical_time=1)
         second=self.ledger.prepare("query","key",{"query":"SELECT 1"},logical_time=2)
