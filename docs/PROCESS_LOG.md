@@ -25,3 +25,13 @@ AlgoSolve is not a runtime dependency for FileVisor. Its open-ended invariant ta
 ### Next frontier
 
 Add tests that resume a journal in a fresh process, reconstruct the observation ledger from verified frames, and prove that retained windows are reused only after the runtime obtains a current source pin. Then define the interpreter snapshot contract and connect Parquet query state without conflating interpreter state with source retention.
+
+ 
+## 2026-12-06 — Session 014: Observation extent consistency
+
+Tightened the R1 receipt contract after reviewing the retained-window path:
+
+- When a receipt declares `resources.bytes_read`, it must match the inclusive byte interval in its locator.
+- When bytes are supplied to the ledger, their length must match that interval as well as the receipt's SHA-256 digest.
+- These checks happen before the object store is mutated, preventing malformed receipt metadata from leaving an unreferenced retained object.
+- Added a regression test proving the malformed interval is refused and the object store remains empty.

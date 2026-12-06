@@ -244,6 +244,14 @@ class ObservationRecord:
         start, end = locator["start"], locator["end"]
         if type(start) is not int or type(end) is not int or start < 0 or end < start:
             raise ObservationReuseError("observation byte coordinates are invalid")
+        expected_bytes = end - start + 1
+        if not isinstance(self.receipt.resources, Mapping):
+            raise ObservationReuseError("observation resource accounting is invalid")
+        declared_bytes = self.receipt.resources.get("bytes_read")
+        if declared_bytes is not None and (
+            type(declared_bytes) is not int or declared_bytes != expected_bytes
+        ):
+            raise ObservationReuseError("observation byte count contradicts its byte interval")
         if not isinstance(self.receipt.source_id, str) or not _HEX_256.fullmatch(self.receipt.source_id):
             raise ObservationReuseError("observation source identity is invalid")
         if not isinstance(self.receipt.revision_id, str) or not _HEX_256.fullmatch(self.receipt.revision_id):
@@ -351,8 +359,13 @@ class ObservationLedger:
             if hashlib.sha256(data).hexdigest() != receipt.result_digest:
                 raise ObservationReuseError("observation bytes do not match receipt digest")
 
-        # Validate the receipt's byte-window shape before writing any object.
+        # Validate the receipt's byte-window shape and byte extent before
+        # writing any object, so malformed claims cannot leave orphan payloads.
         ObservationRecord(receipt)
+        if data is not None:
+            start, end = receipt.locator["start"], receipt.locator["end"]
+            if len(data) != end - start + 1:
+                raise ObservationReuseError("observation bytes do not match the declared byte interval")
         artifact = None
         if retain:
             if data is None:

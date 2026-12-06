@@ -122,6 +122,26 @@ class ObservationLedgerTests(unittest.TestCase):
             DATA,
         )
 
+    def test_mismatched_byte_interval_is_rejected_before_retention(self):
+        malformed = ObservationReceipt.create(
+            source_id=self.receipt.source_id,
+            revision_id=self.receipt.revision_id,
+            locator={
+                "start": self.receipt.locator["start"],
+                "end": self.receipt.locator["end"] - 1,
+            },
+            result_digest=self.receipt.result_digest,
+            epistemic_status="exact",
+            evidence_scope="verified-range",
+            resources={"bytes_read": len(DATA), "requests": 1},
+            revision_strength="strong",
+        )
+        with self.assertRaises(ObservationReuseError):
+            self.ledger.record(
+                malformed, logical_time=1, data=DATA, retain=True,
+            )
+        self.assertEqual(self.store.used_bytes, 0)
+
     def test_retention_is_rejected_when_data_or_store_is_missing(self):
         with self.assertRaises(ObservationReuseError):
             self.ledger.record(
