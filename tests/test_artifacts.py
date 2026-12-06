@@ -194,6 +194,9 @@ class ObservationLedgerTests(unittest.TestCase):
         changed["record_digest"] = "0" * 64
         with self.assertRaises(ObservationReuseError):
             ObservationRecord.from_dict(changed)
+        changed["record_digest"] = None
+        with self.assertRaises(ObservationReuseError):
+            ObservationRecord.from_dict(changed)
 
     def test_journal_record_contains_reference_not_source_payload(self):
         self.ledger.record(
@@ -205,6 +208,39 @@ class ObservationLedgerTests(unittest.TestCase):
         with JournalReader(self.data_path, self.index_path) as reader:
             recovered = list(iter_observation_records(reader))
         self.assertEqual(recovered[0].artifact.sha256, hashlib.sha256(DATA).hexdigest())
+
+    def test_observation_records_survive_checkpointed_journal_resume(self):
+        retained = self.ledger.record(
+            self.receipt, logical_time=1, data=DATA, retain=True,
+        )
+        checkpoint = self.writer.checkpoint()
+        self.writer.append(2, {"kind": "uncommitted.tail"})
+        self.writer.close()
+
+        resumed = JournalWriter.resume(
+            self.data_path, self.index_path, checkpoint,
+        )
+        self.addCleanup(resumed.close)
+        resumed_ledger = ObservationLedger(
+            resumed,
+            ArtifactStore(self.root / "artifacts"),
+        )
+        pin = RevisionPin("a" * 64, "b" * 64, "strong")
+        with JournalReader(self.data_path, self.index_path) as reader:
+            recovered = list(iter_observation_records(reader))
+        self.assertEqual(recovered, [retained])
+        self.assertEqual(
+            resumed_ledger.read_retained(recovered[0], current_revision=pin),
+            DATA,
+        )
+        resumed_ledger.record(
+            make_receipt(b"second window"),
+            logical_time=3,
+            data=b"second window",
+        )
+        with JournalReader(self.data_path, self.index_path) as reader:
+            final_records = list(iter_observation_records(reader))
+        self.assertEqual(len(final_records), 2)
 
 
 if __name__ == "__main__":

@@ -244,11 +244,11 @@ class ObservationRecord:
         start, end = locator["start"], locator["end"]
         if type(start) is not int or type(end) is not int or start < 0 or end < start:
             raise ObservationReuseError("observation byte coordinates are invalid")
-        if not _HEX_256.fullmatch(self.receipt.source_id):
+        if not isinstance(self.receipt.source_id, str) or not _HEX_256.fullmatch(self.receipt.source_id):
             raise ObservationReuseError("observation source identity is invalid")
-        if not _HEX_256.fullmatch(self.receipt.revision_id):
+        if not isinstance(self.receipt.revision_id, str) or not _HEX_256.fullmatch(self.receipt.revision_id):
             raise ObservationReuseError("observation revision identity is invalid")
-        if not _HEX_256.fullmatch(self.receipt.result_digest):
+        if not isinstance(self.receipt.result_digest, str) or not _HEX_256.fullmatch(self.receipt.result_digest):
             raise ObservationReuseError("observation result digest is invalid")
         if self.artifact is not None:
             if not isinstance(self.artifact, ArtifactRef):
@@ -261,11 +261,14 @@ class ObservationRecord:
                 raise ObservationReuseError("artifact does not identify the exact observed window")
 
         expected = digest("filevisor.observation-record.v1", self._body())
-        if self.record_digest:
-            if not isinstance(self.record_digest, str) or self.record_digest != expected:
-                raise ObservationReuseError("observation record digest mismatch")
-        else:
+        if self.record_digest == "":
             object.__setattr__(self, "record_digest", expected)
+        elif (
+            not isinstance(self.record_digest, str)
+            or not _HEX_256.fullmatch(self.record_digest)
+            or self.record_digest != expected
+        ):
+            raise ObservationReuseError("observation record digest mismatch")
 
     def _body(self) -> dict[str, Any]:
         return {
@@ -309,8 +312,6 @@ class ObservationRecord:
             artifact = None if raw_artifact is None else ArtifactRef.from_dict(raw_artifact)
             return cls(receipt, artifact, value["record_digest"])
         except (TypeError, ValueError) as exc:
-            if isinstance(exc, ObservationReuseError):
-                raise
             raise ObservationReuseError("invalid observation record") from exc
 
 
@@ -349,6 +350,9 @@ class ObservationLedger:
                 raise TypeError("observation data must be bytes")
             if hashlib.sha256(data).hexdigest() != receipt.result_digest:
                 raise ObservationReuseError("observation bytes do not match receipt digest")
+
+        # Validate the receipt's byte-window shape before writing any object.
+        ObservationRecord(receipt)
         artifact = None
         if retain:
             if data is None:
@@ -410,6 +414,7 @@ def iter_observation_records(reader: JournalReader) -> Iterator[ObservationRecor
     """Yield verified observation records from a journal reader without execution."""
     if not isinstance(reader, JournalReader):
         raise TypeError("reader must be a JournalReader")
+    reader.verify()
     for frame in reader.frames():
         if frame.payload.get("kind") == _OBSERVATION_EVENT:
             raw = frame.payload.get("record")
