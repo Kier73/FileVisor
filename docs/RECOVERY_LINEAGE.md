@@ -16,7 +16,7 @@ The recovery envelope handles the first question and binds the journal/session/o
 
 `RecoveryLineageHead` binds a machine identity, incarnation, owner term, membership digest, monotonic generation, journal sequence, exact predecessor head digest, and recovery-envelope digest.
 
-`RecoveryLineage` seals a verified envelope as the next generation. It accepts an exact retry when a previous response was lost, but does not accept a different envelope from the same predecessor. A later generation must have a strictly larger journal sequence, which stops an old envelope from being promoted as a new generation merely because it was not previously sealed. Verification requires exact equality with the authority's current head; an older but otherwise valid envelope is stale.
+`RecoveryLineage` requires the envelope to verify against a `JournalReader` and independently recovered `OperationLedger` before sealing or verification. Each head records the terminal journal receipt as well as its sequence. A later generation must have a strictly larger sequence and its journal must contain the exact prior terminal receipt at the old frontier; a longer but divergent journal is refused. Exact retry is idempotent, while an older but otherwise valid envelope is stale.
 
 `RecoveryLineageAuthority` is deliberately small:
 

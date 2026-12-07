@@ -104,3 +104,8 @@ Added a separate authority plane for checkpoint freshness, following the recover
 - The local authority database is deliberately separate from the checkpoint and journal data planes.
 
 Proof boundary: this establishes local CAS monotonicity while the authority database itself remains available and has not been rolled back. It does not establish quorum agreement, authenticated remote member identity, independent physical fault domains, power-loss guarantees on every filesystem, or resistance to restoring the authority database together with the checkpoint. E-CPU's fixed-membership strict-majority RECOVERY_LINEAGE protocol remains the appropriate reference for a future separately deployed authority service.
+
+
+### Recovery-lineage continuity refinement
+
+A follow-up review found that a larger journal sequence alone does not prove append-only continuation. The head now records both the prior journal sequence and terminal receipt. Seal/verify require a RecoveryEnvelope to match a verified JournalReader and OperationLedger projection, and the next journal must contain the exact previous terminal receipt at its sealed frontier. Added a fork test in which an internally valid but divergent journal has a higher sequence; the authority refuses it.

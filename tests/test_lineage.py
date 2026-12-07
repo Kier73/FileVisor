@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from filevisor.artifacts import ArtifactStore
-from filevisor.journal import JournalWriter
+from filevisor.journal import JournalReader, JournalWriter
 from filevisor.operations import OperationLedger
 from filevisor.recovery import RecoveryEnvelope
 from filevisor.sessions import SessionCheckpointStore
@@ -63,31 +63,39 @@ class RecoveryLineageTests(unittest.TestCase):
             logical_time=logical_time,
         )
 
+    def seal(self, envelope):
+        with JournalReader(self.root / "events.fvjr", self.root / "events.fvji") as reader:
+            return self.lineage.seal(envelope, reader=reader, ledger=self.ledger)
+
+    def verify(self, envelope):
+        with JournalReader(self.root / "events.fvjr", self.root / "events.fvji") as reader:
+            return self.lineage.verify(envelope, reader=reader, ledger=self.ledger)
+
     def test_seal_is_idempotent_and_stale_valid_checkpoint_is_rejected(self):
         first = self.envelope("session-1", b"snapshot-1", 0)
-        head_one = self.lineage.seal(first)
+        head_one = self.seal(first)
         self.assertEqual(head_one.generation, 1)
-        self.assertEqual(self.lineage.seal(first), head_one)
-        self.assertEqual(self.lineage.verify(first), head_one)
+        self.assertEqual(self.seal(first), head_one)
+        self.assertEqual(self.verify(first), head_one)
 
         self.ledger.prepare("query", "operation-1", {"query": "SELECT 1"}, logical_time=1)
         second = self.envelope("session-1", b"snapshot-2", 1)
-        head_two = self.lineage.seal(second)
+        head_two = self.seal(second)
         self.assertEqual(head_two.generation, 2)
         self.assertEqual(head_two.previous_head_digest, head_one.head_digest)
         self.assertGreater(head_two.journal_sequence, head_one.journal_sequence)
-        self.assertEqual(self.lineage.verify(second), head_two)
+        self.assertEqual(self.verify(second), head_two)
         with self.assertRaises(RecoveryLineageConflict):
-            self.lineage.verify(first)
+            self.verify(first)
         with self.assertRaises(RecoveryLineageConflict):
-            self.lineage.seal(first)
+            self.seal(first)
 
     def test_authority_refuses_stale_compare_and_swap(self):
         first = self.envelope("session-1", b"snapshot-1", 0)
-        head_one = self.lineage.seal(first)
+        head_one = self.seal(first)
         self.ledger.prepare("query", "operation-1", {"query": "SELECT 1"}, logical_time=1)
         second = self.envelope("session-1", b"snapshot-2", 1)
-        head_two = self.lineage.seal(second)
+        head_two = self.seal(second)
 
         with self.assertRaises(RecoveryLineageConflict):
             self.authority.compare_and_swap(GENESIS, head_one)
@@ -95,7 +103,7 @@ class RecoveryLineageTests(unittest.TestCase):
 
     def test_two_concurrent_candidates_cannot_both_advance_same_head(self):
         first = self.envelope("session-1", b"snapshot-1", 0)
-        self.lineage.seal(first)
+        self.seal(first)
         self.ledger.prepare("query", "operation-1", {"query": "SELECT 1"}, logical_time=1)
         second_a = self.envelope("session-a", b"snapshot-a", 1)
         second_b = self.envelope("session-b", b"snapshot-b", 1)
@@ -108,6 +116,7 @@ class RecoveryLineageTests(unittest.TestCase):
                 membership_digest=MEMBERSHIP,
                 generation=2,
                 journal_sequence=item.session.journal.sequence,
+                journal_receipt=item.session.journal.previous_receipt.hex(),
                 previous_head_digest=head.head_digest,
                 envelope_digest=item.envelope_digest,
             )
@@ -135,7 +144,7 @@ class RecoveryLineageTests(unittest.TestCase):
                 membership_digest=MEMBERSHIP,
                 genesis_digest=GENESIS,
             )
-        self.lineage.seal(self.envelope("session-1", b"snapshot-1", 0))
+        self.seal(self.envelope("session-1", b"snapshot-1", 0))
         wrong_term = RecoveryLineage(
             self.authority,
             machine_id="filevisor-runtime-a",
@@ -146,6 +155,39 @@ class RecoveryLineageTests(unittest.TestCase):
         )
         with self.assertRaises(RecoveryLineageError):
             wrong_term.read_head()
+
+
+    def test_longer_divergent_journal_cannot_replace_sealed_prefix(self):
+        self.writer.append(1, {"kind": "original-root"})
+        original = self.envelope("session-original", b"snapshot-original", 1)
+        head = self.seal(original)
+
+        fork_root = self.root / "fork"
+        fork_root.mkdir()
+        fork_writer = JournalWriter(fork_root / "events.fvjr", fork_root / "events.fvji")
+        fork_artifacts = ArtifactStore(fork_root / "artifacts")
+        fork_ledger = OperationLedger(fork_writer, fork_artifacts)
+        fork_sessions = SessionCheckpointStore(fork_artifacts)
+        try:
+            fork_writer.append(1, {"kind": "different-root"})
+            fork_writer.append(2, {"kind": "extra-event"})
+            fork_envelope = RecoveryEnvelope.capture(
+                session_store=fork_sessions,
+                ledger=fork_ledger,
+                session_id="forked-session",
+                interpreter="duckdb.parquet",
+                backend_fingerprint=BACKEND,
+                snapshot=b"forked-snapshot",
+                source_pins=(),
+                cursors={"step": 2},
+                logical_time=2,
+            )
+            with JournalReader(fork_root / "events.fvjr", fork_root / "events.fvji") as reader:
+                with self.assertRaises(RecoveryLineageConflict):
+                    self.lineage.seal(fork_envelope, reader=reader, ledger=fork_ledger)
+            self.assertEqual(self.authority.read_head(), head)
+        finally:
+            fork_writer.close()
 
     def test_stored_history_tampering_is_detected(self):
         envelope = self.envelope("session-1", b"snapshot-1", 0)

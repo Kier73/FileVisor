@@ -57,6 +57,7 @@ class RecoveryLineageHead:
     membership_digest: str
     generation: int
     journal_sequence: int
+    journal_receipt: str
     previous_head_digest: str
     envelope_digest: str
     head_digest: str = ""
@@ -70,6 +71,8 @@ class RecoveryLineageHead:
             raise RecoveryLineageError("generation must be a positive integer")
         if type(self.journal_sequence) is not int or self.journal_sequence < 0:
             raise RecoveryLineageError("journal_sequence must be non-negative")
+        if not isinstance(self.journal_receipt, str) or not _HEX.fullmatch(self.journal_receipt):
+            raise RecoveryLineageError("journal_receipt must be a SHA-256 receipt")
         if not isinstance(self.envelope_digest, str) or not _HEX.fullmatch(self.envelope_digest):
             raise RecoveryLineageError("envelope_digest must be a SHA-256 digest")
         expected = digest("filevisor.recovery-lineage-head.v1", self._body())
@@ -87,16 +90,17 @@ class RecoveryLineageHead:
             "membership_digest": self.membership_digest,
             "generation": self.generation,
             "journal_sequence": self.journal_sequence,
+            "journal_receipt": self.journal_receipt,
             "previous_head_digest": self.previous_head_digest,
             "envelope_digest": self.envelope_digest,
         }
 
     @classmethod
     def create(cls, *, machine_id, incarnation, owner_term, membership_digest,
-               generation, journal_sequence, previous_head_digest, envelope_digest):
+               generation, journal_sequence, journal_receipt, previous_head_digest, envelope_digest):
         return cls(
             machine_id, incarnation, owner_term, membership_digest,
-            generation, journal_sequence, previous_head_digest, envelope_digest,
+            generation, journal_sequence, journal_receipt, previous_head_digest, envelope_digest,
         )
 
     def verify(self):
@@ -114,7 +118,7 @@ class RecoveryLineageHead:
     def from_dict(cls, value):
         fields = {
             "schema", "machine_id", "incarnation", "owner_term",
-            "membership_digest", "generation", "journal_sequence",
+            "membership_digest", "generation", "journal_sequence", "journal_receipt",
             "previous_head_digest", "envelope_digest", "head_digest",
         }
         if not isinstance(value, Mapping) or set(value) != fields or value["schema"] != _HEAD_SCHEMA:
@@ -123,8 +127,8 @@ class RecoveryLineageHead:
             return cls(
                 value["machine_id"], value["incarnation"], value["owner_term"],
                 value["membership_digest"], value["generation"],
-                value["journal_sequence"], value["previous_head_digest"],
-                value["envelope_digest"], value["head_digest"],
+                value["journal_sequence"], value["journal_receipt"],
+                value["previous_head_digest"], value["envelope_digest"], value["head_digest"],
             )
         except (TypeError, ValueError) as exc:
             if isinstance(exc, RecoveryLineageError):
@@ -200,6 +204,7 @@ class SQLiteRecoveryLineageAuthority:
                 "machine_id TEXT NOT NULL, incarnation INTEGER NOT NULL, "
                 "owner_term INTEGER NOT NULL, membership_digest TEXT NOT NULL, "
                 "generation INTEGER NOT NULL, journal_sequence INTEGER NOT NULL, "
+                "journal_receipt TEXT NOT NULL, "
                 "previous_head_digest TEXT NOT NULL, envelope_digest TEXT NOT NULL, "
                 "head_digest TEXT NOT NULL"
             )
@@ -213,6 +218,7 @@ class SQLiteRecoveryLineageAuthority:
                 "machine_id TEXT NOT NULL, incarnation INTEGER NOT NULL, "
                 "owner_term INTEGER NOT NULL, membership_digest TEXT NOT NULL, "
                 "generation INTEGER NOT NULL UNIQUE, journal_sequence INTEGER NOT NULL, "
+                "journal_receipt TEXT NOT NULL, "
                 "previous_head_digest TEXT NOT NULL, envelope_digest TEXT NOT NULL, "
                 "head_digest TEXT NOT NULL UNIQUE)"
             )
@@ -264,7 +270,7 @@ class SQLiteRecoveryLineageAuthority:
     def _load_head(self, connection):
         rows = connection.execute(
             "SELECT machine_id, incarnation, owner_term, membership_digest, "
-            "generation, journal_sequence, previous_head_digest, envelope_digest, head_digest "
+            "generation, journal_sequence, journal_receipt, previous_head_digest, envelope_digest, head_digest "
             "FROM lineage_history ORDER BY generation"
         ).fetchall()
         previous_digest = self.identity["genesis_digest"]
@@ -285,7 +291,7 @@ class SQLiteRecoveryLineageAuthority:
 
         current_row = connection.execute(
             "SELECT machine_id, incarnation, owner_term, membership_digest, "
-            "generation, journal_sequence, previous_head_digest, envelope_digest, head_digest "
+            "generation, journal_sequence, journal_receipt, previous_head_digest, envelope_digest, head_digest "
             "FROM lineage_head WHERE singleton=1"
         ).fetchone()
         current = None if current_row is None else self._head_from_row(current_row)
@@ -341,22 +347,24 @@ class SQLiteRecoveryLineageAuthority:
             values = (
                 candidate.machine_id, candidate.incarnation, candidate.owner_term,
                 candidate.membership_digest, candidate.generation, candidate.journal_sequence,
-                candidate.previous_head_digest, candidate.envelope_digest, candidate.head_digest,
+                candidate.journal_receipt, candidate.previous_head_digest,
+                candidate.envelope_digest, candidate.head_digest,
             )
             connection.execute(
                 "INSERT INTO lineage_history(machine_id, incarnation, owner_term, "
-                "membership_digest, generation, journal_sequence, previous_head_digest, "
-                "envelope_digest, head_digest) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "membership_digest, generation, journal_sequence, journal_receipt, previous_head_digest, "
+                "envelope_digest, head_digest) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 values,
             )
             connection.execute(
                 "INSERT INTO lineage_head(singleton, machine_id, incarnation, owner_term, "
-                "membership_digest, generation, journal_sequence, previous_head_digest, "
+                "membership_digest, generation, journal_sequence, journal_receipt, previous_head_digest, "
                 "envelope_digest, head_digest) VALUES(1, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(singleton) DO UPDATE SET machine_id=excluded.machine_id, "
                 "incarnation=excluded.incarnation, owner_term=excluded.owner_term, "
                 "membership_digest=excluded.membership_digest, generation=excluded.generation, "
                 "journal_sequence=excluded.journal_sequence, "
+                "journal_receipt=excluded.journal_receipt, "
                 "previous_head_digest=excluded.previous_head_digest, "
                 "envelope_digest=excluded.envelope_digest, head_digest=excluded.head_digest",
                 values,
@@ -406,16 +414,56 @@ class RecoveryLineage:
         self._validate_head(head)
         return head
 
-    def seal(self, envelope: RecoveryEnvelope) -> RecoveryLineageHead:
-        """Advance one generation; exact retries return the same head after lost acknowledgement."""
+    @staticmethod
+    def _verify_envelope_cut(envelope, reader, ledger):
+        if not isinstance(envelope, RecoveryEnvelope) or not envelope.verify():
+            raise TypeError("envelope must be a valid RecoveryEnvelope")
+        try:
+            envelope.verify_against(reader, ledger)
+        except Exception as exc:
+            raise RecoveryLineageError(
+                "envelope does not match the verified journal and recovered operation projection"
+            ) from exc
+
+    @staticmethod
+    def _verify_journal_extension(reader, previous_head):
+        """Require the new verified journal to contain the exact old terminal receipt."""
+        if previous_head.journal_sequence == 0:
+            if previous_head.journal_receipt != "00" * 32:
+                raise RecoveryLineageError("empty prior journal head has a non-genesis receipt")
+            return
+        target_sequence = previous_head.journal_sequence - 1
+        for frame in reader.frames():
+            if frame.sequence == target_sequence:
+                if frame.receipt.hex() != previous_head.journal_receipt:
+                    raise RecoveryLineageConflict(
+                        "new journal diverges from the previously sealed journal prefix"
+                    )
+                return
+            if frame.sequence > target_sequence:
+                break
+        raise RecoveryLineageConflict(
+            "new journal does not contain the previously sealed journal frontier"
+        )
+
+    def seal(self, envelope: RecoveryEnvelope, *, reader, ledger) -> RecoveryLineageHead:
+        """Advance one generation only from a verified, continuous journal cut."""
         if not isinstance(envelope, RecoveryEnvelope) or not envelope.verify():
             raise TypeError("envelope must be a valid RecoveryEnvelope")
         current = self.read_head()
         sequence = envelope.session.journal.sequence
+        receipt = envelope.session.journal.previous_receipt.hex()
         if current is not None and current.envelope_digest == envelope.envelope_digest:
+            if current.journal_sequence != sequence or current.journal_receipt != receipt:
+                raise RecoveryLineageError("sealed envelope metadata differs from current head")
+            self._verify_envelope_cut(envelope, reader, ledger)
             return current
-        if current is not None and sequence <= current.journal_sequence:
-            raise RecoveryLineageConflict("envelope journal frontier is not newer than the current head")
+        if current is not None:
+            if sequence <= current.journal_sequence:
+                raise RecoveryLineageConflict("envelope journal frontier is not newer than the current head")
+        self._verify_envelope_cut(envelope, reader, ledger)
+        if current is not None:
+            self._verify_journal_extension(reader, current)
         previous = current.head_digest if current is not None else self.identity["genesis_digest"]
         generation = current.generation + 1 if current is not None else 1
         candidate = RecoveryLineageHead.create(
@@ -424,6 +472,7 @@ class RecoveryLineage:
             )},
             generation=generation,
             journal_sequence=sequence,
+            journal_receipt=receipt,
             previous_head_digest=previous,
             envelope_digest=envelope.envelope_digest,
         )
@@ -439,8 +488,8 @@ class RecoveryLineage:
             raise RecoveryLineageError("authority returned a different head than the sealed candidate")
         return sealed
 
-    def verify(self, envelope: RecoveryEnvelope) -> RecoveryLineageHead:
-        """Require exact equality with the latest authority head; stale valid envelopes fail."""
+    def verify(self, envelope: RecoveryEnvelope, *, reader, ledger) -> RecoveryLineageHead:
+        """Require an exact current head and a journal cut continuous with its anchor."""
         if not isinstance(envelope, RecoveryEnvelope) or not envelope.verify():
             raise TypeError("envelope must be a valid RecoveryEnvelope")
         current = self.read_head()
@@ -449,8 +498,10 @@ class RecoveryLineage:
         if (
             current.envelope_digest != envelope.envelope_digest
             or current.journal_sequence != envelope.session.journal.sequence
+            or current.journal_receipt != envelope.session.journal.previous_receipt.hex()
         ):
             raise RecoveryLineageConflict("checkpoint is not the current authorized recovery head")
+        self._verify_envelope_cut(envelope, reader, ledger)
         return current
 
 
