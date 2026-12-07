@@ -21,7 +21,7 @@ class FakeRangeSource:
         self._descriptor = SourceDescriptor(
             source_id="a" * 64, locator="https://example.org/data.parquet",
             size=len(data), media_type="application/octet-stream",
-            etag='"fixture-v1"', last_modified=None, range_advertised=True,
+            etag=f'"fixture-{revision[:6]}"', last_modified=None, range_advertised=True,
             revision_id=revision, revision_strength="strong",
         )
 
@@ -139,6 +139,60 @@ class DuckDBQuerySessionTests(unittest.TestCase):
                 session.execute("SELECT 1", idempotency_key="same", source_paths=["data.parquet"],
                                 logical_time=3, deterministic=True)
             connection.close()
+
+
+    def test_prepared_query_refuses_changed_source_revision_but_retries_same_revision(self):
+        duckdb = self.dependencies()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            payload = self.parquet_fixture(root)
+            original_source = FakeRangeSource(payload, revision="b" * 64)
+            original_fs = create_filevisor_filesystem({"data.parquet": original_source})
+            data, index, writer, artifacts, ledger = self.journal(root)
+            query = "SELECT count(*) FROM read_parquet('filevisor://data.parquet')"
+
+            class FailingConnection:
+                def execute(self, *args, **kwargs):
+                    raise RuntimeError("simulated interpreter loss before commit")
+
+            first = DuckDBQuerySession(FailingConnection(), original_fs, ledger)
+            with self.assertRaises(RuntimeError):
+                first.execute(query, idempotency_key="prepared-retry",
+                              source_paths=["data.parquet"], logical_time=1, deterministic=True)
+            checkpoint = writer.checkpoint()
+            writer.close()
+
+            with JournalWriter.resume(data, index, checkpoint) as resumed_writer:
+                with JournalReader(data, index) as reader:
+                    recovered = OperationLedger.recover(reader, resumed_writer, artifacts)
+
+                changed_source = FakeRangeSource(payload, revision="c" * 64)
+                changed_fs = create_filevisor_filesystem({"data.parquet": changed_source})
+
+                class NeverExecute:
+                    calls = 0
+                    def execute(self, *args, **kwargs):
+                        self.calls += 1
+                        raise AssertionError("changed source must be refused before interpreter entry")
+
+                never = NeverExecute()
+                changed = DuckDBQuerySession(never, changed_fs, recovered)
+                with self.assertRaises(OperationLedgerError):
+                    changed.execute(query, idempotency_key="prepared-retry",
+                                    source_paths=["data.parquet"], logical_time=2, deterministic=True)
+                self.assertEqual(never.calls, 0)
+
+                same_source = FakeRangeSource(payload, revision="b" * 64)
+                same_fs = create_filevisor_filesystem({"data.parquet": same_source})
+                connection = duckdb.connect()
+                connection.register_filesystem(same_fs)
+                retry = DuckDBQuerySession(connection, same_fs, recovered)
+                result = retry.execute(query, idempotency_key="prepared-retry",
+                                       source_paths=["data.parquet"], logical_time=3, deterministic=True)
+                self.assertEqual(result.status, "committed")
+                self.assertFalse(result.replayed)
+                self.assertEqual(result.to_dict()["rows"], [[1000]])
+                connection.close()
 
 
 if __name__ == "__main__":
