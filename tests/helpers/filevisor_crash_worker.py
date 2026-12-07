@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import time
 
-from filevisor.artifacts import ArtifactRef, ArtifactStore, ObservationLedger, iter_observation_records
+from filevisor.artifacts import ArtifactMissingError, ArtifactRef, ArtifactStore, ObservationLedger, iter_observation_records
 from filevisor.contracts import ObservationReceipt, RevisionPin
 from filevisor.journal import JournalReader, JournalWriter
 from filevisor.operations import OperationLedger
@@ -487,7 +487,7 @@ def recover_orphan():
             artifacts.get(root)
         try:
             artifacts.get(orphan)
-        except Exception:
+        except ArtifactMissingError:
             pass
         else:
             raise RuntimeError("orphan object remained after the authorized sweep")
