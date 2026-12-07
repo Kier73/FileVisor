@@ -208,8 +208,13 @@ class SQLiteRecoveryLineageAuthority:
                 f"(singleton INTEGER PRIMARY KEY CHECK(singleton=1), {head_columns})"
             )
             connection.execute(
-                "CREATE TABLE IF NOT EXISTS lineage_history "
-                f"(generation INTEGER PRIMARY KEY, {head_columns}, UNIQUE(head_digest))"
+                "CREATE TABLE IF NOT EXISTS lineage_history ("
+                "history_id INTEGER PRIMARY KEY, "
+                "machine_id TEXT NOT NULL, incarnation INTEGER NOT NULL, "
+                "owner_term INTEGER NOT NULL, membership_digest TEXT NOT NULL, "
+                "generation INTEGER NOT NULL UNIQUE, journal_sequence INTEGER NOT NULL, "
+                "previous_head_digest TEXT NOT NULL, envelope_digest TEXT NOT NULL, "
+                "head_digest TEXT NOT NULL UNIQUE)"
             )
             connection.execute("BEGIN IMMEDIATE")
             existing = dict(connection.execute("SELECT key, value FROM lineage_meta"))
@@ -339,10 +344,10 @@ class SQLiteRecoveryLineageAuthority:
                 candidate.previous_head_digest, candidate.envelope_digest, candidate.head_digest,
             )
             connection.execute(
-                "INSERT INTO lineage_history(generation, machine_id, incarnation, owner_term, "
+                "INSERT INTO lineage_history(machine_id, incarnation, owner_term, "
                 "membership_digest, generation, journal_sequence, previous_head_digest, "
-                "envelope_digest, head_digest) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (candidate.generation, *values),
+                "envelope_digest, head_digest) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                values,
             )
             connection.execute(
                 "INSERT INTO lineage_head(singleton, machine_id, incarnation, owner_term, "
