@@ -191,7 +191,7 @@ class RecoveryLineageTests(unittest.TestCase):
 
     def test_stored_history_tampering_is_detected(self):
         envelope = self.envelope("session-1", b"snapshot-1", 0)
-        self.lineage.seal(envelope)
+        self.seal(envelope)
         connection = sqlite3.connect(self.root / "authority.sqlite")
         try:
             connection.execute(
@@ -206,7 +206,7 @@ class RecoveryLineageTests(unittest.TestCase):
 
     def test_head_snapshot_round_trip_and_digest_validation(self):
         envelope = self.envelope("session-1", b"snapshot-1", 0)
-        head = self.lineage.seal(envelope)
+        head = self.seal(envelope)
         self.assertEqual(RecoveryLineageHead.from_dict(head.to_dict()), head)
         altered = head.to_dict()
         altered["generation"] = 9
