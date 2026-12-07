@@ -359,7 +359,7 @@ class SQLiteRecoveryLineageAuthority:
             connection.execute(
                 "INSERT INTO lineage_head(singleton, machine_id, incarnation, owner_term, "
                 "membership_digest, generation, journal_sequence, journal_receipt, previous_head_digest, "
-                "envelope_digest, head_digest) VALUES(1, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "envelope_digest, head_digest) VALUES(1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(singleton) DO UPDATE SET machine_id=excluded.machine_id, "
                 "incarnation=excluded.incarnation, owner_term=excluded.owner_term, "
                 "membership_digest=excluded.membership_digest, generation=excluded.generation, "
