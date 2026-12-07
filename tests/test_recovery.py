@@ -62,7 +62,7 @@ class RecoveryEnvelopeTests(unittest.TestCase):
             RecoveryEnvelope.from_dict(payload)
 
 
-    def _capture_with_reused_observation(self, *, retain=True):
+    def _capture_with_reused_observation(self, *, retain=True, add_use=True):
         operation = self.ledger.prepare(
             "query", "observation-use",
             {"sql": "SELECT value FROM filevisor_source"},
@@ -90,7 +90,7 @@ class RecoveryEnvelopeTests(unittest.TestCase):
             receipt, logical_time=2, data=data, retain=retain,
             operation_id=operation.operation_id,
         )
-        if retain:
+        if add_use:
             self.writer.append(3, {
                 "kind": "duckdb.observation.reused",
                 "operation_id": operation.operation_id,
@@ -115,7 +115,7 @@ class RecoveryEnvelopeTests(unittest.TestCase):
             snapshot=b"opaque-observation-snapshot",
             source_pins=(pin,),
             cursors={"row": 1},
-            logical_time=4 if retain else 3,
+            logical_time=4 if add_use else 3,
         )
         return envelope, record
 
@@ -137,8 +137,9 @@ class RecoveryEnvelopeTests(unittest.TestCase):
                 envelope.verify_against(reader, self.ledger)
 
     def test_envelope_does_not_require_unused_retained_artifact(self):
-        envelope, record = self._capture_with_reused_observation(retain=False)
-        self.artifacts.put(b"unused-test-object")
+        envelope, record = self._capture_with_reused_observation(retain=True, add_use=False)
+        self.assertIsNotNone(record.artifact)
+        self.artifacts._path_for(record.artifact.sha256).unlink()
         self.writer.close()
         with JournalReader(self.data, self.index) as reader:
             self.assertTrue(envelope.verify_against(reader, self.ledger))
