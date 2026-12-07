@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import time
 
-from filevisor.artifacts import ArtifactStore, ObservationLedger, iter_observation_records
+from filevisor.artifacts import ArtifactRef, ArtifactStore, ObservationLedger, iter_observation_records
 from filevisor.contracts import ObservationReceipt, RevisionPin
 from filevisor.journal import JournalReader, JournalWriter
 from filevisor.operations import OperationLedger
@@ -416,10 +416,99 @@ def restore():
         writer.close()
 
 
+
+ORPHAN_BYTES = b"published-before-journal-reference"
+
+
+def prepare_orphan():
+    """Publish a complete CAS object, then die before appending any reference."""
+    artifacts = ArtifactStore(ARTIFACTS)
+    writer = JournalWriter(DATA, INDEX)
+    ledger = OperationLedger(writer, artifacts)
+    operation = ledger.prepare(
+        "crash-test-orphan",
+        "orphan-request-42",
+        {"kind": "pure-test-operation", "input": 42},
+        logical_time=1,
+    )
+    ledger.commit(operation.operation_id, b"committed-result", logical_time=2)
+    checkpoint = writer.checkpoint()
+    orphan = artifacts.put(ORPHAN_BYTES)
+    # The object is fsynced and content-addressed, but intentionally not
+    # mentioned by the journal or by any checkpoint root.
+    durable_json(ROOT / "orphan-cut.json", {
+        "operation_id": operation.operation_id,
+        "checkpoint": checkpoint.to_dict(),
+        "orphan": orphan.to_dict(),
+    })
+    durable_text(ROOT / "orphan.marker", orphan.sha256)
+    while True:
+        time.sleep(1)
+
+
+def recover_orphan():
+    """Build a complete local root set and safely collect the post-rename orphan."""
+    metadata = json.loads((ROOT / "orphan-cut.json").read_text(encoding="utf-8"))
+    artifacts = ArtifactStore(ARTIFACTS)
+    writer = JournalWriter.resume(DATA, INDEX, metadata["checkpoint"])
+    try:
+        with JournalReader(DATA, INDEX) as reader:
+            ledger = OperationLedger.recover(reader, writer, artifacts)
+        operation_id = metadata["operation_id"]
+        committed = ledger.read_committed_result(operation_id)
+        if committed != b"committed-result":
+            raise RuntimeError("committed operation artifact did not survive the orphan cut")
+
+        envelope = RecoveryEnvelope.capture(
+            session_store=SessionCheckpointStore(artifacts),
+            ledger=ledger,
+            session_id="orphan-recovery",
+            interpreter="test.pure",
+            backend_fingerprint=BACKEND,
+            snapshot=b"fresh-recovery-snapshot",
+            source_pins=(),
+            cursors={"phase": "orphan-sweep"},
+            logical_time=2,
+        )
+        roots = envelope.referenced_artifacts()
+        orphan = ArtifactRef.from_dict(metadata["orphan"])
+        dry = artifacts.collect_unreferenced(roots)
+        if dry.candidate_refs != (orphan,):
+            raise RuntimeError("dry-run catalogue did not isolate the exact orphan object")
+        report = artifacts.collect_unreferenced(
+            roots,
+            dry_run=False,
+            catalog_complete=True,
+            caller_asserts_quiescent=True,
+        )
+        if report.deleted_refs != (orphan,):
+            raise RuntimeError("collector did not remove exactly the unreferenced object")
+        for root in roots:
+            artifacts.get(root)
+        try:
+            artifacts.get(orphan)
+        except Exception:
+            pass
+        else:
+            raise RuntimeError("orphan object remained after the authorized sweep")
+        if ledger.read_committed_result(operation_id) != committed:
+            raise RuntimeError("live committed result was removed by collection")
+        durable_json(ROOT / "orphan.collection.json", {
+            "operation_id": operation_id,
+            "orphan": orphan.to_dict(),
+            "referenced": [ref.to_dict() for ref in roots],
+            "dry_run_candidates": [ref.to_dict() for ref in dry.candidate_refs],
+            "deleted": [ref.to_dict() for ref in report.deleted_refs],
+        })
+        durable_text(ROOT / "orphan.recovered.marker", orphan.sha256)
+    finally:
+        writer.close()
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         raise SystemExit(
-            "usage: worker.py prepare|restore|prepare-only|retry-prepared|inspect-published|prepare-observed|resume-observed|prepare-delivery|deliver-then-wait|acknowledge-delivery|inspect-delivery ROOT"
+            "usage: worker.py prepare|restore|prepare-only|retry-prepared|inspect-published|prepare-observed|resume-observed|prepare-delivery|deliver-then-wait|acknowledge-delivery|inspect-delivery|prepare-orphan|recover-orphan ROOT"
         )
     modes = {
         "prepare": prepare,
@@ -433,6 +522,8 @@ if __name__ == "__main__":
         "deliver-then-wait": deliver_then_wait,
         "acknowledge-delivery": acknowledge_delivery,
         "inspect-delivery": inspect_delivery,
+        "prepare-orphan": prepare_orphan,
+        "recover-orphan": recover_orphan,
     }
     try:
         modes[sys.argv[1]]()

@@ -16,7 +16,7 @@ Canonical sequenced event frames, hash receipt chain, sparse logical-time index,
 
 SHA-256 content-addressed storage with per-object and aggregate quotas. ObservationLedger writes receipts and optional references to the journal, never source payload bytes. Retention defaults off. DuckDB query sessions now record exact byte-window receipts through this ledger, associate them with the consuming operation, and optionally retain the selected windows. A resumed FileVisor filesystem can load verified observation records, freshly discover the source revision, and assemble a requested range from matching retained windows. Strong revision pins authorize reuse by default; weak pins require explicit opt-in; unknown pins never authorize reuse. Missing or unretained windows are cache misses and are fetched again; corrupt objects or contradictory overlap fail closed.
 
-Remaining: reference-aware garbage collection, encryption/access control, expiry/deletion, and cross-process quota authority. Current quota lock is process-local.
+Reference-aware garbage collection now has a dry-run-first local primitive and a subprocess crash test proving that an object published before its journal reference can be collected without removing the committed result or recovery snapshot. Destructive collection remains caller-coordinated and requires a complete catalogue plus global writer quiescence; the store cannot enforce either across processes. Remaining: encryption/access control, expiry/deletion, and cross-process quota/GC authority. Current quota lock is process-local.
 
 ### R2 — Interpreter session contract (first checkpoint slice implemented)
 

@@ -183,3 +183,8 @@ Added an explicit, dry-run-first collector for content-addressed objects left be
 - The collector returns structured candidate/deleted references and byte counts. It never decides that a caller-supplied partial catalogue is complete.
 
 The remaining trust boundary is explicit: this does not create a global catalogue or distributed lock. The caller must enumerate every durable reference, including envelopes and checkpoints stored outside a journal, and prevent writers in every process from racing the sweep. This is a maintenance primitive, not an automatic background service.
+
+
+### Artifact publication crash cut
+
+Added a genuine subprocess cut after ArtifactStore.put has fsynced and published an object but before any journal event references it. A fresh process reconstructs the committed operation, captures a new recovery envelope, enumerates the envelope's session/result roots, and first dry-runs the collector. It then performs a caller-authorized sweep under the test's single-writer quiescent condition. The orphan is removed while the committed result and recovery snapshot still resolve. This tests the precise failure window between content-addressed object publication and journal reference append; it does not authorize sweeping when the reference catalogue may be incomplete or another process may be writing.

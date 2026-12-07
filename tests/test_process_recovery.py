@@ -243,5 +243,55 @@ class FileVisorProcessRecoveryTests(unittest.TestCase):
 
 
 
+    def test_hard_kill_after_artifact_publication_collects_only_unreferenced_object(self):
+        root = Path(__file__).resolve().parents[1]
+        worker = root / "tests" / "helpers" / "filevisor_crash_worker.py"
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            env = os.environ.copy()
+            env["PYTHONPATH"] = str(root / "src") + os.pathsep + env.get("PYTHONPATH", "")
+            child = subprocess.Popen(
+                [sys.executable, str(worker), "prepare-orphan", str(state)],
+                cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            marker = state / "orphan.marker"
+            deadline = time.monotonic() + 20
+            try:
+                while time.monotonic() < deadline and not marker.exists():
+                    if child.poll() is not None:
+                        stdout, stderr = child.communicate(timeout=2)
+                        self.fail(f"orphan worker exited early: {stdout}\\n{stderr}")
+                    time.sleep(0.05)
+                self.assertTrue(marker.exists(), "orphan object was not durably published")
+                orphan_digest = marker.read_text(encoding="utf-8")
+                self.assertEqual(len(orphan_digest), 64)
+                child.kill()
+                child.wait(timeout=5)
+                child.communicate(timeout=5)
+                self.assertNotEqual(child.returncode, 0)
+
+                recovered = subprocess.run(
+                    [sys.executable, str(worker), "recover-orphan", str(state)],
+                    cwd=root, env=env, capture_output=True, text=True, timeout=20,
+                )
+                self.assertEqual(
+                    recovered.returncode, 0, recovered.stdout + "\\n" + recovered.stderr
+                )
+                import json
+                report = json.loads((state / "orphan.collection.json").read_text(encoding="utf-8"))
+                self.assertEqual(report["orphan"]["sha256"], orphan_digest)
+                self.assertEqual(report["dry_run_candidates"], [report["orphan"]])
+                self.assertEqual(report["deleted"], [report["orphan"]])
+                self.assertTrue((state / "orphan.recovered.marker").exists())
+                referenced_digests = {item["sha256"] for item in report["referenced"]}
+                self.assertNotIn(orphan_digest, referenced_digests)
+                self.assertEqual(len(referenced_digests), 2)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=5)
+
+
+
 if __name__ == "__main__":
     unittest.main()
