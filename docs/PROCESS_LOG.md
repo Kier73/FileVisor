@@ -36,3 +36,25 @@ Added the first DuckDB query-session boundary:
 Important limit: this is not a DuckDB connection snapshot. It does not restore arbitrary in-memory catalog state, temp tables, transactions, UDF registrations, or running query operators. It restores the committed semantic result; uncommitted pure work may be retried only after dependency validation.
 
 Next proof: use a real remote-backed Parquet fixture, commit a SELECT result, simulate process death before acknowledgement, recover the journal in a fresh ledger, and verify the second process returns the same result with zero additional source reads and zero query executions.
+
+
+## 2026-12-07 — Session 018: cross-repository recovery synthesis and composed cuts
+
+Reviewed the active repositories before extending FileVisor:
+
+- E-CPU's NavigableComputationCheckpoint captures receiver/session state, requester cursors, evidence catalogue, retry identity, and a dependency DAG under one digest. Its PROCESS_CRASH_RECOVERY experiment hard-kills the original child after durable checkpoint publication and restores in a fresh interpreter. It distinguishes execution replay from delivery deduplication.
+- E-CPU's computational-session work separates immutable state from mutable session lineage and current-state authority. A local digest detects modification, but does not establish freshness or anti-rollback.
+- Algosolve's InvariantTaxonomy uses an open vocabulary, confidence/status lifecycle, and lineage-preserving refinement/merge/split. FileVisor adopts the open vocabulary and diagnostic lifecycle concept, not the solver or its adaptive routing.
+- R-CPU reinforces that observations and evidence admission are separate from authority to mutate accepted state.
+- E-CPU-Virtual-Processor reinforces that a persistent logical processor is distinct from its disposable host, and that a stable request identity returns the original receipt without repeating a transition.
+
+Implemented the first composed recovery cut:
+
+- JournalWriter.consistent_cut excludes concurrent appends/checkpoints while related state is captured.
+- Operation ledger transitions share the journal writer lock, so the operation projection cannot lag or lead its journal event at the cut.
+- RecoveryEnvelope.capture stores the interpreter session checkpoint and canonical operation-ledger projection against the same exact journal frontier.
+- verify_against checks the journal prefix, terminal receipt/logical time, and independently reconstructed operation projection.
+- RecoveryObstruction provides open-vocabulary diagnostics with observed, inferred, and hypothesized confidence plus lineage. Unknown exception classes remain hypotheses rather than being forced into a closed enum.
+- Classification is diagnostic-only; it never authorizes source reuse, snapshot restore, operation replay, or publication.
+
+Boundary: the envelope binds a session snapshot and operation projection. It does not yet establish an external current-head/anti-rollback authority, nor does it prove abrupt OS-process termination for FileVisor itself. E-CPU's subprocess harness is the model for that next proof.

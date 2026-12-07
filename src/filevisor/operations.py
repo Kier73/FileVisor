@@ -54,6 +54,10 @@ class OperationLedger:
         return self._states.get(operation_id)
 
     def prepare(self,namespace,idempotency_key,descriptor,*,logical_time:int)->OperationState:
+        with self.journal._lock:
+            return self._prepare_locked(namespace,idempotency_key,descriptor,logical_time=logical_time)
+
+    def _prepare_locked(self,namespace,idempotency_key,descriptor,*,logical_time:int)->OperationState:
         op_id=operation_identity(namespace,idempotency_key)
         if not isinstance(descriptor,Mapping): raise TypeError("descriptor must be a mapping")
         try:
@@ -73,6 +77,10 @@ class OperationLedger:
         return state
 
     def commit(self,operation_id:str,result:bytes,*,logical_time:int)->OperationState:
+        with self.journal._lock:
+            return self._commit_locked(operation_id,result,logical_time=logical_time)
+
+    def _commit_locked(self,operation_id:str,result:bytes,*,logical_time:int)->OperationState:
         if not isinstance(operation_id,str) or not _HEX.fullmatch(operation_id):
             raise ValueError("operation_id must be a SHA-256 identity")
         if not isinstance(result,bytes): raise TypeError("operation result must be bytes")
@@ -91,6 +99,10 @@ class OperationLedger:
         return committed
 
     def publish(self,operation_id:str,*,logical_time:int)->OperationState:
+        with self.journal._lock:
+            return self._publish_locked(operation_id,logical_time=logical_time)
+
+    def _publish_locked(self,operation_id:str,*,logical_time:int)->OperationState:
         if type(logical_time) is not int or logical_time<0: raise ValueError("logical_time must be non-negative")
         state=self._states.get(operation_id)
         if state is None or state.status=="prepared":
@@ -110,7 +122,19 @@ class OperationLedger:
         except Exception as exc: raise OperationResultUnavailable("committed result artifact is unavailable") from exc
 
     def pending_publications(self)->tuple[OperationState,...]:
-        return tuple(s for s in self._states.values() if s.status=="committed")
+        with self.journal._lock:
+            return tuple(s for s in self._states.values() if s.status=="committed")
+
+    def projection(self)->tuple[dict[str,Any],...]:
+        """Return canonical operation state at the current ledger cut."""
+        import json
+        with self.journal._lock:
+            values=[]
+            for state in sorted(self._states.values(),key=lambda item:item.operation_id):
+                values.append({"operation_id":state.operation_id,
+                    "descriptor_digest":state.descriptor_digest,"descriptor":state.descriptor,
+                    "status":state.status,"result":state.result.to_dict() if state.result else None})
+            return tuple(json.loads(json.dumps(value,sort_keys=True,separators=(",",":"))) for value in values)
 
     @classmethod
     def recover(cls,reader:JournalReader,journal:JournalWriter,artifacts:ArtifactStore):

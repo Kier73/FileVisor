@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import struct
+import threading
 from typing import Any, Callable, Mapping
 
 
@@ -141,6 +142,7 @@ class JournalWriter:
         self._last_time = 0
         self._previous_receipt = ZERO_RECEIPT
         self._closed = False
+        self._lock = threading.RLock()
         self._sync()
 
     @classmethod
@@ -215,10 +217,15 @@ class JournalWriter:
         writer._last_time = cp.last_time
         writer._previous_receipt = cp.previous_receipt
         writer._closed = False
+        writer._lock = threading.RLock()
         writer._sync()
         return writer
 
     def append(self, logical_time: int, payload: Mapping[str, Any]) -> JournalFrame:
+        with self._lock:
+            return self._append_locked(logical_time, payload)
+
+    def _append_locked(self, logical_time: int, payload: Mapping[str, Any]) -> JournalFrame:
         if self._closed:
             raise JournalError("journal writer is closed")
         if type(logical_time) is not int or logical_time < 0:
@@ -243,6 +250,10 @@ class JournalWriter:
         return JournalFrame(self._sequence - 1, timestamp, detached, receipt)
 
     def checkpoint(self) -> JournalCheckpoint:
+        with self._lock:
+            return self._checkpoint_locked()
+
+    def _checkpoint_locked(self) -> JournalCheckpoint:
         if self._closed:
             raise JournalError("journal writer is closed")
         self._sync()
@@ -251,6 +262,13 @@ class JournalWriter:
             self._last_time, self._previous_receipt,
         )
 
+    def consistent_cut(self, capture: Callable[[JournalCheckpoint], Any]) -> Any:
+        """Run a state capture while appends/checkpoints are excluded."""
+        if not callable(capture):
+            raise TypeError("capture must be callable")
+        with self._lock:
+            return capture(self._checkpoint_locked())
+
     def _sync(self) -> None:
         self._data.flush()
         self._index.flush()
@@ -258,12 +276,13 @@ class JournalWriter:
         os.fsync(self._index.fileno())
 
     def close(self) -> None:
-        if self._closed:
-            return
-        self._sync()
-        self._data.close()
-        self._index.close()
-        self._closed = True
+        with self._lock:
+            if self._closed:
+                return
+            self._sync()
+            self._data.close()
+            self._index.close()
+            self._closed = True
 
     def __enter__(self) -> "JournalWriter":
         return self

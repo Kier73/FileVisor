@@ -53,3 +53,11 @@ Demonstrate a Parquet query session checkpointed after result commit but before 
 Reuse E-CPU session lineage/CAS/quorum recovery substrate where appropriate. Prove local durable recovery and effect semantics before distributed recovery.
 
 **Phase 10 gate:** Parquet crash/restart yields the same semantic result and receipt lineage, avoids duplicate committed execution, respects explicit retention, and accounts for revalidation/refetch.
+
+
+## Phase 11 — Composed recovery cuts and obstruction diagnostics
+
+- Capture the session snapshot and operation-ledger projection under one journal writer cut; bind both in a digest-checked recovery envelope.
+- Verify that the journal prefix and independently reconstructed operation projection match the envelope before exposing restored state.
+- Add an open-vocabulary obstruction vocabulary with observed/inferred/hypothesized confidence and lineage. Findings remain diagnostic; existing checkpoint, source-pin, artifact, and operation validators alone authorize recovery.
+- Exercise journal-frontier drift, envelope tampering, source/backend obstructions, and process-boundary recovery. The next stronger proof is a genuine subprocess kill after a durable FileVisor commit but before publication.

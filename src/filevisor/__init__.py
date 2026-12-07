@@ -17,6 +17,7 @@ from .operations import (
     OperationLedgerError, OperationResultUnavailable, OperationState,
     OperationLedger, operation_identity,
 )
+from .recovery import (RecoveryEnvelopeError, RecoveryObstruction, RecoveryEnvelope, classify_recovery_obstruction)
 from .server import LocalPDFRangeServer
 
 __all__ = [
@@ -29,4 +30,5 @@ __all__ = [
     "ObservationRecord","ObservationLedger","ObservationReuseError","iter_observation_records",
     "SessionCheckpointError","SessionCheckpoint","SessionCheckpointStore","OperationLedgerError",
     "OperationResultUnavailable","OperationState","OperationLedger","operation_identity",
+    "RecoveryEnvelopeError","RecoveryObstruction","RecoveryEnvelope","classify_recovery_obstruction",
 ]
