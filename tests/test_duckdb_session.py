@@ -7,6 +7,8 @@ from filevisor.artifacts import ArtifactStore
 from filevisor.contracts import RangeObservation, ResourceBudget, SourceDescriptor
 from filevisor.journal import JournalReader, JournalWriter
 from filevisor.operations import OperationLedger, OperationLedgerError
+from filevisor.recovery import RecoveryEnvelope
+from filevisor.sessions import SessionCheckpointStore
 from filevisor.integrations.duckdb import create_filevisor_filesystem
 from filevisor.integrations.duckdb_session import DuckDBQuerySession, DuckDBSessionError
 
@@ -171,6 +173,21 @@ class DuckDBQuerySessionTests(unittest.TestCase):
                         resumed_source.request_count, 0,
                         "a freshly pinned matching revision should be served from retained ranges",
                     )
+                    envelope = RecoveryEnvelope.capture(
+                        session_store=SessionCheckpointStore(artifacts),
+                        ledger=recovered,
+                        session_id="duckdb-reuse-session",
+                        interpreter="duckdb.parquet",
+                        backend_fingerprint=DuckDBQuerySession.backend_fingerprint(),
+                        snapshot=b"opaque-duckdb-session-state",
+                        source_pins=resumed_fs.revision_pins(["data.parquet"]),
+                        cursors={"query": 2},
+                        logical_time=2,
+                    )
+                    with JournalReader(data, index) as envelope_reader:
+                        self.assertTrue(envelope.verify_against(envelope_reader, recovered))
+                    self.assertTrue(envelope.observation_uses)
+                    self.assertTrue(envelope.observations)
                     resumed_connection.close()
                 with JournalReader(data, index) as final_reader:
                     events = [
