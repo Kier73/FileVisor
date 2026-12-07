@@ -30,11 +30,16 @@ class FileVisorProcessRecoveryTests(unittest.TestCase):
                         self.fail(f"prepare worker exited early: {stdout}\n{stderr}")
                     time.sleep(0.05)
                 self.assertTrue(marker.exists(), "child did not publish its durable recovery marker")
-                self.assertEqual(len(marker.read_text(encoding="utf-8")), 64)
+                marker_digest = marker.read_text(encoding="utf-8")
+                self.assertEqual(len(marker_digest), 64)
+                import json
+                envelope_payload = json.loads((state / "recovery.json").read_text(encoding="utf-8"))
+                self.assertEqual(marker_digest, envelope_payload["envelope_digest"])
                 self.assertTrue((state / "recovery.json").exists())
                 self.assertEqual((state / "backend.calls").read_text(), "1")
                 child.kill()
                 child.wait(timeout=5)
+                child.communicate(timeout=5)  # close the supervisor's pipe handles
                 self.assertNotEqual(child.returncode, 0)
                 restored = subprocess.run(
                     [sys.executable, str(worker), "restore", str(state)],

@@ -6,8 +6,8 @@ import re
 from typing import Any, Mapping
 
 from .contracts import SourceChangedError, digest
-from .journal import JournalCheckpoint, JournalReader
-from .operations import OperationLedger
+from .journal import JournalCheckpoint, JournalError, JournalReader
+from .operations import OperationLedger, OperationResultUnavailable
 from .sessions import SessionCheckpoint, SessionCheckpointError, SessionCheckpointStore
 
 _SCHEMA = "filevisor.recovery-envelope.v1"
@@ -72,9 +72,9 @@ class RecoveryObstruction:
             else:
                 code, family = "SESSION_RESTORE_REFUSED", "checkpoint"
             confidence = "observed"
-        elif error.__class__.__name__ == "JournalError":
+        elif isinstance(error, JournalError):
             code, family, confidence = "JOURNAL_PREFIX_INVALID", "journal", "observed"
-        elif error.__class__.__name__ == "OperationResultUnavailable":
+        elif isinstance(error, OperationResultUnavailable):
             code, family, confidence = "COMMITTED_RESULT_UNAVAILABLE", "artifact", "observed"
         else:
             code, family, confidence = f"UNCLASSIFIED.{error.__class__.__name__.upper()}", "unknown", "hypothesized"
