@@ -147,3 +147,15 @@ Added a process-death test between observation acquisition and operation commit.
 - The fresh process completes and publishes the same deterministic operation from the retained evidence. A third process verifies PUBLISHED and the committed result; the backend-entry counter remains one.
 
 This proves that observation evidence can be retained independently of an uncommitted operation and can survive process loss without conflating receipt metadata with payload retention. It does not yet prove artifact-store transaction atomicity if the process dies between the object rename/fsync and the journal event that references it; unreferenced content-addressed objects remain a possible orphan and require later cleanup/GC.
+
+
+## 2026-12-07 — Session 025: observation dependencies in the recovery envelope
+
+Promoted observation history from journal-only side data into an explicit part of the composed recovery cut.
+
+- RecoveryEnvelope v2 records canonical projections of every observation receipt and every DuckDB observation-use event present at the checkpoint frontier. A legacy v1 envelope remains readable; it still receives strict runtime validation of any reuse events found in its journal.
+- DuckDB reuse events now carry logical path/range, source identity, revision identity/strength, the exact contributing record digests, and whether weak revision reuse was explicitly opted into.
+- RecoveryEnvelope.verify_against compares both projections with the verified journal, requires each use to name an operation in the recovered operation ledger, binds the use to a checkpoint source pin, and reconstructs the exact requested byte window from its cited observation records.
+- A reused artifact missing from storage, corrupted, incomplete, tied to a different source revision, or lacking the required weak-pin opt-in blocks recovery. A retained observation that was recorded but never consumed does not block recovery merely because its artifact is unavailable.
+
+The recovery verifier is now an evidence-dependency validator as well as a journal/operation consistency validator. The tests cover valid reuse, missing consumed evidence, and non-dependency of unused retained objects.

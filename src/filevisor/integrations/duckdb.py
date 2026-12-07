@@ -75,10 +75,15 @@ def create_filevisor_filesystem(
                 )
                 if retained is not None:
                     data, record_digests = retained
+                    pin = RevisionPin.from_descriptor(self.source.describe())
                     self.fs.observation_uses.append({
                         "path": self.path,
                         "start": cursor,
                         "end": cursor + length - 1,
+                        "source_id": pin.source_id,
+                        "revision_id": pin.revision_id,
+                        "revision_strength": pin.strength,
+                        "weak_revision_opt_in": self.fs.allow_weak_observation_reuse,
                         "record_digests": list(record_digests),
                     })
                     chunks.append(data)

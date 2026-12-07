@@ -2,15 +2,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 import re
 from typing import Any, Mapping
 
-from .contracts import SourceChangedError, digest
+from .artifacts import ArtifactStoreError, ObservationLedger, iter_observation_records
+from .contracts import SourceChangedError, canonical_json, digest
 from .journal import JournalCheckpoint, JournalError, JournalReader
 from .operations import OperationLedger, OperationResultUnavailable
 from .sessions import SessionCheckpoint, SessionCheckpointError, SessionCheckpointStore
 
-_SCHEMA = "filevisor.recovery-envelope.v1"
+_LEGACY_SCHEMA = "filevisor.recovery-envelope.v1"
+_SCHEMA = "filevisor.recovery-envelope.v2"
 _CODE = re.compile(r"[A-Z][A-Z0-9_.-]{0,127}\Z")
 _CONFIDENCE = frozenset({"observed", "inferred", "hypothesized"})
 
@@ -84,35 +87,69 @@ class RecoveryObstruction:
 
 @dataclass(frozen=True)
 class RecoveryEnvelope:
-    """One digest-bound cut across interpreter snapshot, journal, and operation ledger."""
+    """One digest-bound cut across interpreter state, operations, and observation evidence."""
+
     session: SessionCheckpoint
     operations: tuple[Mapping[str, Any], ...]
     envelope_digest: str = ""
+    observations: tuple[Mapping[str, Any], ...] = ()
+    observation_uses: tuple[Mapping[str, Any], ...] = ()
+    schema: str = _SCHEMA
 
     def __post_init__(self):
         if not isinstance(self.session, SessionCheckpoint) or not self.session.verify():
             raise RecoveryEnvelopeError("session checkpoint is invalid")
         if not isinstance(self.operations, tuple) or any(not isinstance(x, Mapping) for x in self.operations):
             raise RecoveryEnvelopeError("operation projection must be a tuple of mappings")
+        if not isinstance(self.observations, tuple) or any(
+            not isinstance(x, Mapping) for x in self.observations
+        ):
+            raise RecoveryEnvelopeError("observation projection must be a tuple of mappings")
+        if not isinstance(self.observation_uses, tuple) or any(
+            not isinstance(x, Mapping) for x in self.observation_uses
+        ):
+            raise RecoveryEnvelopeError("observation-use projection must be a tuple of mappings")
+        if self.schema not in (_LEGACY_SCHEMA, _SCHEMA):
+            raise RecoveryEnvelopeError("unsupported recovery envelope schema")
+        if self.schema == _LEGACY_SCHEMA and (self.observations or self.observation_uses):
+            raise RecoveryEnvelopeError("legacy recovery envelopes cannot carry observation projections")
         ids = [item.get("operation_id") for item in self.operations]
         if len(ids) != len(set(ids)):
             raise RecoveryEnvelopeError("duplicate operation identities")
+        domain = self._digest_domain()
         try:
-            expected = digest("filevisor.recovery-envelope.v1", self._body())
+            expected = digest(domain, self._body())
         except (TypeError, ValueError) as exc:
             raise RecoveryEnvelopeError("recovery envelope is not canonical JSON") from exc
         if not self.envelope_digest:
             object.__setattr__(self, "envelope_digest", expected)
-        elif self.envelope_digest != expected:
+        elif not isinstance(self.envelope_digest, str) or self.envelope_digest != expected:
             raise RecoveryEnvelopeError("recovery envelope digest mismatch")
 
+    def _digest_domain(self):
+        return (
+            "filevisor.recovery-envelope.v1"
+            if self.schema == _LEGACY_SCHEMA
+            else "filevisor.recovery-envelope.v2"
+        )
+
     def _body(self):
-        return {"schema": _SCHEMA, "session": self.session.to_dict(),
-                "operations": [dict(item) for item in self.operations]}
+        body = {
+            "schema": self.schema,
+            "session": self.session.to_dict(),
+            "operations": [dict(item) for item in self.operations],
+        }
+        if self.schema == _SCHEMA:
+            body["observations"] = [dict(item) for item in self.observations]
+            body["observation_uses"] = [dict(item) for item in self.observation_uses]
+        return body
 
     def verify(self):
         try:
-            return self.session.verify() and self.envelope_digest == digest("filevisor.recovery-envelope.v1", self._body())
+            return (
+                self.session.verify()
+                and self.envelope_digest == digest(self._digest_domain(), self._body())
+            )
         except (TypeError, ValueError):
             return False
 
@@ -123,32 +160,193 @@ class RecoveryEnvelope:
 
     @classmethod
     def from_dict(cls, value):
-        if not isinstance(value, Mapping) or set(value) != {"schema", "session", "operations", "envelope_digest"}:
-            raise RecoveryEnvelopeError("recovery envelope schema mismatch")
-        if value["schema"] != _SCHEMA or not isinstance(value["operations"], list):
-            raise RecoveryEnvelopeError("unsupported recovery envelope schema")
-        try:
-            return cls(SessionCheckpoint.from_dict(value["session"]),
-                       tuple(dict(item) for item in value["operations"]), value["envelope_digest"])
-        except (KeyError, TypeError, ValueError) as exc:
-            if isinstance(exc, RecoveryEnvelopeError):
-                raise
-            raise RecoveryEnvelopeError("invalid recovery envelope") from exc
+        if not isinstance(value, Mapping):
+            raise RecoveryEnvelopeError("recovery envelope must be an object")
+        schema = value.get("schema")
+        if schema == _LEGACY_SCHEMA:
+            fields = {"schema", "session", "operations", "envelope_digest"}
+            if set(value) != fields or not isinstance(value["operations"], list):
+                raise RecoveryEnvelopeError("legacy recovery envelope schema mismatch")
+            try:
+                return cls(
+                    SessionCheckpoint.from_dict(value["session"]),
+                    tuple(dict(item) for item in value["operations"]),
+                    value["envelope_digest"],
+                    (),
+                    (),
+                    _LEGACY_SCHEMA,
+                )
+            except (KeyError, TypeError, ValueError) as exc:
+                if isinstance(exc, RecoveryEnvelopeError):
+                    raise
+                raise RecoveryEnvelopeError("invalid legacy recovery envelope") from exc
+        if schema == _SCHEMA:
+            fields = {
+                "schema", "session", "operations", "observations",
+                "observation_uses", "envelope_digest",
+            }
+            if set(value) != fields or any(
+                not isinstance(value[name], list)
+                for name in ("operations", "observations", "observation_uses")
+            ):
+                raise RecoveryEnvelopeError("recovery envelope schema mismatch")
+            try:
+                return cls(
+                    SessionCheckpoint.from_dict(value["session"]),
+                    tuple(dict(item) for item in value["operations"]),
+                    value["envelope_digest"],
+                    tuple(dict(item) for item in value["observations"]),
+                    tuple(dict(item) for item in value["observation_uses"]),
+                    _SCHEMA,
+                )
+            except (KeyError, TypeError, ValueError) as exc:
+                if isinstance(exc, RecoveryEnvelopeError):
+                    raise
+                raise RecoveryEnvelopeError("invalid recovery envelope") from exc
+        raise RecoveryEnvelopeError("unsupported recovery envelope schema")
+
+    @staticmethod
+    def _json_projection(payload):
+        return json.loads(canonical_json(dict(payload)).decode("utf-8"))
 
     @classmethod
-    def capture(cls, *, session_store: SessionCheckpointStore, ledger: OperationLedger,
-                session_id: str, interpreter: str, backend_fingerprint: str,
-                snapshot: bytes, source_pins, cursors: Mapping[str, Any],
-                logical_time: int) -> "RecoveryEnvelope":
-        """Capture both planes while the shared journal excludes concurrent transitions."""
+    def capture(
+        cls, *, session_store: SessionCheckpointStore, ledger: OperationLedger,
+        session_id: str, interpreter: str, backend_fingerprint: str,
+        snapshot: bytes, source_pins, cursors: Mapping[str, Any],
+        logical_time: int,
+    ) -> "RecoveryEnvelope":
+        """Capture all recovery planes while the shared journal excludes transitions."""
         if not isinstance(session_store, SessionCheckpointStore) or not isinstance(ledger, OperationLedger):
             raise TypeError("session_store and ledger have invalid types")
+
         def capture_at(checkpoint: JournalCheckpoint):
-            session = session_store.capture(session_id=session_id, interpreter=interpreter,
-                backend_fingerprint=backend_fingerprint, journal=checkpoint, snapshot=snapshot,
-                source_pins=source_pins, cursors=cursors, logical_time=logical_time)
-            return cls(session, ledger.projection())
+            session = session_store.capture(
+                session_id=session_id, interpreter=interpreter,
+                backend_fingerprint=backend_fingerprint, journal=checkpoint,
+                snapshot=snapshot, source_pins=source_pins,
+                cursors=cursors, logical_time=logical_time,
+            )
+            with JournalReader(
+                ledger.journal.data_path, ledger.journal.index_path
+            ) as reader:
+                if reader.verify() != checkpoint.sequence:
+                    raise RecoveryEnvelopeError("journal changed while capturing the recovery cut")
+                frames = list(reader.frames())
+            observations = tuple(
+                cls._json_projection(frame.payload)
+                for frame in frames
+                if frame.payload.get("kind") == "observation.recorded"
+            )
+            observation_uses = tuple(
+                cls._json_projection(frame.payload)
+                for frame in frames
+                if frame.payload.get("kind") == "duckdb.observation.reused"
+            )
+            return cls(
+                session,
+                ledger.projection(),
+                observations=observations,
+                observation_uses=observation_uses,
+            )
+
         return ledger.journal.consistent_cut(capture_at)
+
+    @staticmethod
+    def _verify_observation_uses(
+        frames, ledger: OperationLedger, session: SessionCheckpoint
+    ):
+        use_events = [
+            frame.payload for frame in frames
+            if frame.payload.get("kind") == "duckdb.observation.reused"
+        ]
+        if not use_events:
+            return True
+
+        records = list(iter_observation_records_from_frames(frames))
+        records_by_digest = {record.record_digest: record for record in records}
+        operation_ids = {
+            item["operation_id"] for item in ledger.projection()
+        }
+        pins_by_source = {pin.source_id: pin for pin in session.source_pins}
+
+        for event in use_events:
+            if set(event) != {"kind", "operation_id", "use"}:
+                raise RecoveryEnvelopeError("observation reuse event schema mismatch")
+            operation_id = event["operation_id"]
+            if operation_id not in operation_ids:
+                raise RecoveryEnvelopeError("observation reuse references an unknown operation")
+            use = event["use"]
+            if not isinstance(use, Mapping):
+                raise RecoveryEnvelopeError("observation reuse payload is invalid")
+            legacy_fields = {"path", "start", "end", "record_digests"}
+            current_fields = legacy_fields | {
+                "source_id", "revision_id", "revision_strength", "weak_revision_opt_in"
+            }
+            if set(use) not in (legacy_fields, current_fields):
+                raise RecoveryEnvelopeError("observation reuse locator schema mismatch")
+            path, start, end, digests = (
+                use.get("path"), use.get("start"), use.get("end"), use.get("record_digests")
+            )
+            if (
+                not isinstance(path, str) or not path or len(path) > 1024
+                or type(start) is not int or start < 0
+                or type(end) is not int or end < start
+                or not isinstance(digests, list) or not digests
+                or any(not isinstance(item, str) or not re.fullmatch(r"[0-9a-f]{64}", item) for item in digests)
+                or digests != sorted(set(digests))
+            ):
+                raise RecoveryEnvelopeError("observation reuse range is invalid")
+
+            selected = []
+            for record_digest in digests:
+                record = records_by_digest.get(record_digest)
+                if record is None:
+                    raise RecoveryEnvelopeError("reused observation record is missing from the journal")
+                selected.append(record)
+
+            source_ids = {record.receipt.source_id for record in selected}
+            if len(source_ids) != 1:
+                raise RecoveryEnvelopeError("one observation reuse spans multiple source identities")
+            source_id = next(iter(source_ids))
+            pin = pins_by_source.get(source_id)
+            if pin is None:
+                raise RecoveryEnvelopeError("reused observation has no checkpoint source pin")
+            revision_ids = {record.receipt.revision_id for record in selected}
+            if revision_ids != {pin.revision_id}:
+                raise RecoveryEnvelopeError("reused observation revision differs from checkpoint source pin")
+            if any(record.receipt.revision_strength != pin.strength for record in selected):
+                raise RecoveryEnvelopeError("reused observation revision strength differs from source pin")
+
+            weak_opt_in = False
+            if set(use) == current_fields:
+                if (
+                    use["source_id"] != source_id
+                    or use["revision_id"] != pin.revision_id
+                    or use["revision_strength"] != pin.strength
+                    or type(use["weak_revision_opt_in"]) is not bool
+                ):
+                    raise RecoveryEnvelopeError("observation reuse pin metadata mismatch")
+                weak_opt_in = use["weak_revision_opt_in"]
+            if pin.strength == "weak" and not weak_opt_in:
+                raise RecoveryEnvelopeError("weak observation reuse lacks recorded opt-in")
+
+            try:
+                resolved = ObservationLedger.read_covered_range(
+                    selected,
+                    ledger.artifacts,
+                    path=path,
+                    start=start,
+                    length=end - start + 1,
+                    current_revision=pin,
+                    allow_weak_revision=weak_opt_in,
+                )
+            except ArtifactStoreError as exc:
+                raise RecoveryEnvelopeError("reused observation artifact failed integrity verification") from exc
+            if resolved is None or resolved[1] != tuple(digests):
+                raise RecoveryEnvelopeError("reused observation evidence is incomplete or unavailable")
+
+        return True
 
     def verify_against(self, reader: JournalReader, ledger: OperationLedger):
         if not self.verify():
@@ -168,7 +366,39 @@ class RecoveryEnvelope:
             raise RecoveryEnvelopeError("empty journal cannot satisfy non-empty recovery frontier")
         if ledger.projection() != self.operations:
             raise RecoveryEnvelopeError("operation ledger projection differs from recovery envelope")
+
+        actual_observations = tuple(
+            self._json_projection(frame.payload)
+            for frame in frames
+            if frame.payload.get("kind") == "observation.recorded"
+        )
+        actual_uses = tuple(
+            self._json_projection(frame.payload)
+            for frame in frames
+            if frame.payload.get("kind") == "duckdb.observation.reused"
+        )
+        if self.schema == _SCHEMA and (
+            actual_observations != self.observations
+            or actual_uses != self.observation_uses
+        ):
+            raise RecoveryEnvelopeError("observation evidence projection differs from recovery envelope")
+        self._verify_observation_uses(frames, ledger, self.session)
         return True
+
+
+def iter_observation_records_from_frames(frames):
+    """Reconstruct observation records from an already verified journal frame sequence."""
+    from .artifacts import ObservationRecord
+
+    for frame in frames:
+        if frame.payload.get("kind") == "observation.recorded":
+            raw = frame.payload.get("record")
+            if not isinstance(raw, Mapping):
+                raise RecoveryEnvelopeError("journal observation event has no record")
+            try:
+                yield ObservationRecord.from_dict(raw)
+            except (TypeError, ValueError) as exc:
+                raise RecoveryEnvelopeError("journal observation record is invalid") from exc
 
 
 def classify_recovery_obstruction(error: BaseException) -> RecoveryObstruction:

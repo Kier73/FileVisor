@@ -34,7 +34,7 @@ This ledger is for deterministic operations only. It does not make external side
 
 ### R4 — Consistent session checkpoint and restore
 
-The composed recovery envelope binds the session snapshot and operation projection at one journal cut. DuckDB query reads now emit operation-linked observation receipts and reuse events. The filesystem can reconstruct retained range coverage only after fresh source revision discovery; no payload retention is implied by a receipt. Remaining: bind the observation-use projection into the composed envelope itself, and make recovery verify that every referenced retained observation still resolves before resuming an interpreter that depends on it.
+The composed recovery envelope binds the session snapshot, operation projection, observation-record projection, and observation-use projection at one journal cut. Verification checks that consumed retained windows still resolve from their recorded artifact references against the checkpoint's source pins. Unused retained objects do not block recovery; missing/corrupt evidence that was actually reused does. DuckDB records source/revision and weak-pin opt-in metadata on reuse events.
 
 ### R5 — Headless I/O runtime API
 

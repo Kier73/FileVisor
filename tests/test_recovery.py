@@ -2,12 +2,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from filevisor.artifacts import ArtifactStore
-from filevisor.contracts import RevisionPin, SourceChangedError
+from filevisor.artifacts import ArtifactStore, ObservationLedger
+from filevisor.contracts import ObservationReceipt, RevisionPin, SourceChangedError
 from filevisor.journal import JournalReader, JournalWriter
 from filevisor.operations import OperationLedger
 from filevisor.recovery import RecoveryEnvelope, RecoveryEnvelopeError, classify_recovery_obstruction
 from filevisor.sessions import SessionCheckpointStore, SessionCheckpointError
+import hashlib
 
 
 class RecoveryEnvelopeTests(unittest.TestCase):
@@ -59,6 +60,88 @@ class RecoveryEnvelopeTests(unittest.TestCase):
             "descriptor": {}, "status": "committed", "result": None})
         with self.assertRaises(RecoveryEnvelopeError):
             RecoveryEnvelope.from_dict(payload)
+
+
+    def _capture_with_reused_observation(self, *, retain=True):
+        operation = self.ledger.prepare(
+            "query", "observation-use",
+            {"sql": "SELECT value FROM filevisor_source"},
+            logical_time=1,
+        )
+        data = b"retained-window"
+        source_id, revision_id = "1" * 64, "2" * 64
+        path, start, total_length = "dataset.parquet", 5, 64
+        receipt = ObservationReceipt.create(
+            source_id=source_id,
+            revision_id=revision_id,
+            locator={
+                "path": path,
+                "start": start,
+                "end": start + len(data) - 1,
+                "total_length": total_length,
+            },
+            result_digest=hashlib.sha256(data).hexdigest(),
+            epistemic_status="exact",
+            evidence_scope="verified-range",
+            resources={"bytes_read": len(data), "requests": 1},
+            revision_strength="strong",
+        )
+        record = ObservationLedger(self.writer, self.artifacts).record(
+            receipt, logical_time=2, data=data, retain=retain,
+            operation_id=operation.operation_id,
+        )
+        if retain:
+            self.writer.append(3, {
+                "kind": "duckdb.observation.reused",
+                "operation_id": operation.operation_id,
+                "use": {
+                    "path": path,
+                    "start": start,
+                    "end": start + len(data) - 1,
+                    "source_id": source_id,
+                    "revision_id": revision_id,
+                    "revision_strength": "strong",
+                    "weak_revision_opt_in": False,
+                    "record_digests": [record.record_digest],
+                },
+            })
+        pin = RevisionPin(source_id, revision_id, "strong", size=total_length)
+        envelope = RecoveryEnvelope.capture(
+            session_store=self.sessions,
+            ledger=self.ledger,
+            session_id="session-observation",
+            interpreter="duckdb.parquet",
+            backend_fingerprint=self.backend,
+            snapshot=b"opaque-observation-snapshot",
+            source_pins=(pin,),
+            cursors={"row": 1},
+            logical_time=4 if retain else 3,
+        )
+        return envelope, record
+
+    def test_envelope_binds_observation_projections_and_resolves_used_artifact(self):
+        envelope, record = self._capture_with_reused_observation()
+        self.assertEqual(len(envelope.observations), 1)
+        self.assertEqual(len(envelope.observation_uses), 1)
+        self.writer.close()
+        with JournalReader(self.data, self.index) as reader:
+            self.assertTrue(envelope.verify_against(reader, self.ledger))
+        self.assertEqual(envelope.observations[0]["record"]["record_digest"], record.record_digest)
+
+    def test_envelope_refuses_missing_artifact_for_reused_observation(self):
+        envelope, record = self._capture_with_reused_observation()
+        self.artifacts._path_for(record.artifact.sha256).unlink()
+        self.writer.close()
+        with JournalReader(self.data, self.index) as reader:
+            with self.assertRaises(RecoveryEnvelopeError):
+                envelope.verify_against(reader, self.ledger)
+
+    def test_envelope_does_not_require_unused_retained_artifact(self):
+        envelope, record = self._capture_with_reused_observation(retain=False)
+        self.artifacts.put(b"unused-test-object")
+        self.writer.close()
+        with JournalReader(self.data, self.index) as reader:
+            self.assertTrue(envelope.verify_against(reader, self.ledger))
 
     def test_typed_obstructions_are_open_vocabulary_and_diagnostic(self):
         changed = classify_recovery_obstruction(SourceChangedError("origin changed"))
