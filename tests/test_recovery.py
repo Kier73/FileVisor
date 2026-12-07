@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from filevisor.artifacts import ArtifactStore, ObservationLedger
-from filevisor.contracts import ObservationReceipt, RevisionPin, SourceChangedError
+from filevisor.contracts import ObservationReceipt, RevisionPin, SourceChangedError, digest
 from filevisor.journal import JournalReader, JournalWriter
 from filevisor.operations import OperationLedger
 from filevisor.recovery import RecoveryEnvelope, RecoveryEnvelopeError, classify_recovery_obstruction
@@ -143,6 +143,21 @@ class RecoveryEnvelopeTests(unittest.TestCase):
         self.writer.close()
         with JournalReader(self.data, self.index) as reader:
             self.assertTrue(envelope.verify_against(reader, self.ledger))
+
+
+    def test_legacy_v1_envelope_remains_readable(self):
+        current = self.capture()
+        body = {
+            "schema": "filevisor.recovery-envelope.v1",
+            "session": current.session.to_dict(),
+            "operations": [dict(item) for item in current.operations],
+        }
+        legacy = RecoveryEnvelope.from_dict({
+            **body,
+            "envelope_digest": digest("filevisor.recovery-envelope.v1", body),
+        })
+        self.assertTrue(legacy.verify())
+        self.assertEqual(legacy.to_dict()["schema"], "filevisor.recovery-envelope.v1")
 
     def test_typed_obstructions_are_open_vocabulary_and_diagnostic(self):
         changed = classify_recovery_obstruction(SourceChangedError("origin changed"))

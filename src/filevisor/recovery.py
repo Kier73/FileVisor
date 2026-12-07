@@ -6,7 +6,7 @@ import json
 import re
 from typing import Any, Mapping
 
-from .artifacts import ArtifactStoreError, ObservationLedger, iter_observation_records
+from .artifacts import ArtifactStoreError, ObservationLedger
 from .contracts import SourceChangedError, canonical_json, digest
 from .journal import JournalCheckpoint, JournalError, JournalReader
 from .operations import OperationLedger, OperationResultUnavailable

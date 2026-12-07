@@ -74,8 +74,7 @@ def create_filevisor_filesystem(
                     self.source, self.path, cursor, length
                 )
                 if retained is not None:
-                    data, record_digests = retained
-                    pin = RevisionPin.from_descriptor(self.source.describe())
+                    data, record_digests, pin = retained
                     self.fs.observation_uses.append({
                         "path": self.path,
                         "start": cursor,
@@ -194,7 +193,7 @@ def create_filevisor_filesystem(
             if not self.retained_records:
                 return None
             current_revision = RevisionPin.from_descriptor(source.describe())
-            return ObservationLedger.read_covered_range(
+            resolved = ObservationLedger.read_covered_range(
                 self.retained_records,
                 self.artifact_store,
                 path=path,
@@ -203,6 +202,12 @@ def create_filevisor_filesystem(
                 current_revision=current_revision,
                 allow_weak_revision=self.allow_weak_observation_reuse,
             )
+            if resolved is None:
+                return None
+            data, record_digests = resolved
+            # Carry the exact pin used for authorization into the reuse event;
+            # do not perform a second describe that could observe a new revision.
+            return data, record_digests, current_revision
 
         def _record_observation(self, source, path, observation):
             descriptor = source.describe()
