@@ -187,7 +187,7 @@ class RangeObservation:
 class ObservationReceipt:
     source_id: str
     revision_id: str
-    locator: Mapping[str, int]
+    locator: Mapping[str, Any]
     result_digest: str
     epistemic_status: str
     evidence_scope: str

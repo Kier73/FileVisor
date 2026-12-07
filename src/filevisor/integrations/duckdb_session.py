@@ -13,7 +13,8 @@ import math
 from typing import Any, Mapping, Sequence
 import uuid
 
-from ..contracts import RevisionPin, canonical_json, digest
+from ..artifacts import ObservationLedger
+from ..contracts import ObservationReceipt, RevisionPin, canonical_json, digest
 from ..operations import OperationLedger, OperationLedgerError, OperationState, operation_identity
 
 _RESULT_SCHEMA = "filevisor.duckdb-query-result.v1"
@@ -97,15 +98,21 @@ class DuckDBQuerySession:
     admitted. The adapter records the source pins supplied by the filesystem.
     """
 
-    def __init__(self, connection, filesystem, ledger: OperationLedger, *, namespace="duckdb.select"):
+    def __init__(
+        self, connection, filesystem, ledger: OperationLedger, *,
+        namespace="duckdb.select", retain_observations=False,
+    ):
         if not isinstance(ledger, OperationLedger):
             raise TypeError("ledger must be OperationLedger")
         if not isinstance(namespace, str) or not namespace or len(namespace) > 128:
             raise ValueError("namespace must be a non-empty string of at most 128 characters")
+        if type(retain_observations) is not bool:
+            raise TypeError("retain_observations must be a Boolean")
         self.connection = connection
         self.filesystem = filesystem
         self.ledger = ledger
         self.namespace = namespace
+        self.retain_observations = retain_observations
 
     @staticmethod
     def backend_fingerprint() -> str:
@@ -178,6 +185,7 @@ class DuckDBQuerySession:
         if not hasattr(self.filesystem, "revision_pins"):
             raise DuckDBSessionError("filesystem does not expose revision-bound source pins")
         observation_start = len(getattr(self.filesystem, "observations", ()))
+        observation_use_start = len(getattr(self.filesystem, "observation_uses", ()))
         pins = self.filesystem.revision_pins(paths)
         backend = self.backend_fingerprint()
         descriptor = {
@@ -202,11 +210,29 @@ class DuckDBQuerySession:
             result_bytes = _pack_result(columns, rows)
             manifest = self.filesystem.to_dict()
             receipts = manifest.get("observations", [])[observation_start:]
-            for receipt in receipts:
+            observed_data = getattr(self.filesystem, "observation_data", [])[observation_start:]
+            if len(receipts) != len(observed_data):
+                raise DuckDBSessionError(
+                    "filesystem observation receipts and payload windows are not aligned"
+                )
+            observation_ledger = ObservationLedger(
+                self.ledger.journal, self.ledger.artifacts
+            )
+            for raw_receipt, data in zip(receipts, observed_data):
+                receipt = ObservationReceipt(**dict(raw_receipt))
+                observation_ledger.record(
+                    receipt,
+                    logical_time=logical_time,
+                    data=data,
+                    retain=self.retain_observations,
+                    operation_id=prepared.operation_id,
+                )
+            reused = getattr(self.filesystem, "observation_uses", [])[observation_use_start:]
+            for use in reused:
                 self.ledger.journal.append(logical_time, {
-                    "kind": "duckdb.observation",
+                    "kind": "duckdb.observation.reused",
                     "operation_id": prepared.operation_id,
-                    "receipt": receipt,
+                    "use": dict(use),
                 })
         except Exception:
             # PREPARED remains durable. A retry must revalidate the same pins.

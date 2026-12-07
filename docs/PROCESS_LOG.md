@@ -77,3 +77,17 @@ Added a subprocess-level recovery regression modeled on E-CPU's PROCESS_CRASH_RE
 6. The test asserts the result is identical and the backend-entry counter remains exactly one.
 
 This is a process-death test over local durable files, not an in-process exception simulation. It does not claim power-loss durability, malicious-store authenticity, anti-rollback authority, or exactly-once behavior for arbitrary external side effects.
+
+
+## 2026-12-07 — Session 020: revision-bound observation continuity
+
+Closed the first evidence-continuity gap between the DuckDB random-access adapter and the observation/artifact ledger.
+
+- DuckDB range observations now flow through ObservationLedger rather than a parallel receipt-only journal event. Each record remains metadata plus an optional artifact reference; payload bytes never enter the journal.
+- Observation locators preserve the logical filesystem path, byte interval, and total source length so retained windows can be resolved without confusing different virtual paths over the same underlying source.
+- Query-session retention remains explicit and disabled by default. When enabled, only the exact windows actually observed are retained.
+- A resumed filesystem may load verified observation records and use them only after source revision discovery. Matching strong pins may reuse retained ranges; weak pins require explicit permission; unknown pins cannot authorize reuse.
+- Reuse is recorded as an operation-linked journal event naming the exact source path, requested interval, and observation-record digests. This preserves provenance of what the query consumed.
+- Missing/unretained windows are treated as cache misses and refetched. Corrupt artifacts or contradictory overlapping observations fail closed.
+
+The first end-to-end regression runs the same Parquet query through a fresh filesystem and operation ledger after journal resume. It asserts equal semantic output, non-empty reuse lineage, and zero range requests from the resumed source fixture once its revision has been discovered. The test does not claim distributed cache coherence, power-loss durability, or reuse without fresh revision discovery.

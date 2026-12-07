@@ -239,11 +239,24 @@ class ObservationRecord:
         if not self.receipt.verify():
             raise ObservationReuseError("observation receipt failed verification")
         locator = self.receipt.locator
-        if not isinstance(locator, Mapping) or set(locator) != {"start", "end"}:
-            raise ObservationReuseError("byte observation locator must contain exactly start and end")
+        allowed_locator_fields = {"start", "end", "path", "total_length"}
+        if (
+            not isinstance(locator, Mapping)
+            or not {"start", "end"}.issubset(locator)
+            or not set(locator).issubset(allowed_locator_fields)
+        ):
+            raise ObservationReuseError("byte observation locator schema is invalid")
         start, end = locator["start"], locator["end"]
         if type(start) is not int or type(end) is not int or start < 0 or end < start:
             raise ObservationReuseError("observation byte coordinates are invalid")
+        if "path" in locator and (
+            not isinstance(locator["path"], str) or not locator["path"] or len(locator["path"]) > 1024
+        ):
+            raise ObservationReuseError("observation logical path is invalid")
+        if "total_length" in locator and (
+            type(locator["total_length"]) is not int or locator["total_length"] <= end
+        ):
+            raise ObservationReuseError("observation total length contradicts its byte interval")
         expected_bytes = end - start + 1
         if not isinstance(self.receipt.resources, Mapping):
             raise ObservationReuseError("observation resource accounting is invalid")
@@ -345,6 +358,7 @@ class ObservationLedger:
         logical_time: int,
         data: bytes | None = None,
         retain: bool = False,
+        operation_id: str | None = None,
     ) -> ObservationRecord:
         """Record a verified byte-window receipt; retain its bytes only when retain=True."""
         if not isinstance(receipt, ObservationReceipt) or not receipt.verify():
@@ -353,6 +367,10 @@ class ObservationLedger:
             raise ValueError("logical_time must be a non-negative integer")
         if type(retain) is not bool:
             raise TypeError("retain must be a Boolean")
+        if operation_id is not None and (
+            not isinstance(operation_id, str) or not _HEX_256.fullmatch(operation_id)
+        ):
+            raise ValueError("operation_id must be a SHA-256 identity or None")
         if data is not None:
             if not isinstance(data, bytes):
                 raise TypeError("observation data must be bytes")
@@ -376,10 +394,10 @@ class ObservationLedger:
 
         record = ObservationRecord(receipt, artifact)
         # The event contains provenance and an optional digest reference, never payload bytes.
-        self.journal.append(
-            logical_time,
-            {"kind": _OBSERVATION_EVENT, "record": record.to_dict()},
-        )
+        event = {"kind": _OBSERVATION_EVENT, "record": record.to_dict()}
+        if operation_id is not None:
+            event["operation_id"] = operation_id
+        self.journal.append(logical_time, event)
         return record
 
     def read_retained(
@@ -422,6 +440,85 @@ class ObservationLedger:
 
         return self.artifact_store.get(record.artifact)
 
+
+    @staticmethod
+    def read_covered_range(
+        records,
+        artifact_store: ArtifactStore,
+        *,
+        path: str,
+        start: int,
+        length: int,
+        current_revision: RevisionPin,
+        allow_weak_revision: bool = False,
+    ) -> tuple[bytes, tuple[str, ...]] | None:
+        """Assemble a requested window from verified retained observations.
+
+        The caller must supply a freshly revalidated source pin. Only exact
+        source/revision/path matches contribute. Missing or unretained windows
+        produce a cache miss; corrupt objects and conflicting overlapping
+        observations fail closed.
+        """
+        if not isinstance(artifact_store, ArtifactStore):
+            raise TypeError("artifact_store must be an ArtifactStore")
+        if not isinstance(path, str) or not path or len(path) > 1024:
+            raise ValueError("path must be a non-empty logical source path")
+        if type(start) is not int or start < 0 or type(length) is not int or length < 1:
+            raise ValueError("start and length must describe a positive byte window")
+        if not isinstance(current_revision, RevisionPin):
+            raise TypeError("current_revision must be a RevisionPin")
+        if type(allow_weak_revision) is not bool:
+            raise TypeError("allow_weak_revision must be a Boolean")
+
+        end = start + length - 1
+        assembled = bytearray(length)
+        covered = bytearray(length)
+        used_records = []
+
+        for record in records:
+            if not isinstance(record, ObservationRecord) or not record.verify():
+                raise ObservationReuseError("retained observation record failed verification")
+            receipt = record.receipt
+            locator = receipt.locator
+            if locator.get("path") != path:
+                continue
+            if receipt.source_id != current_revision.source_id:
+                continue
+            if receipt.revision_id != current_revision.revision_id:
+                continue
+            if (
+                receipt.revision_strength != current_revision.strength
+                or receipt.revision_strength == "unknown"
+                or (receipt.revision_strength == "weak" and not allow_weak_revision)
+            ):
+                continue
+            if record.artifact is None:
+                continue
+            try:
+                data = artifact_store.get(record.artifact)
+            except ArtifactMissingError:
+                # A missing retained object is an evidence gap, not permission
+                # to synthesize bytes or claim the observation never occurred.
+                continue
+
+            overlap_start = max(start, locator["start"])
+            overlap_end = min(end, locator["end"])
+            if overlap_start > overlap_end:
+                continue
+            source_offset = overlap_start - locator["start"]
+            target_offset = overlap_start - start
+            for offset in range(overlap_end - overlap_start + 1):
+                target = target_offset + offset
+                value = data[source_offset + offset]
+                if covered[target] and assembled[target] != value:
+                    raise ObservationReuseError("overlapping retained observations conflict")
+                assembled[target] = value
+                covered[target] = 1
+            used_records.append(record.record_digest)
+
+        if not all(covered):
+            return None
+        return bytes(assembled), tuple(sorted(set(used_records)))
 
 def iter_observation_records(reader: JournalReader) -> Iterator[ObservationRecord]:
     """Yield verified observation records from a journal reader without execution."""

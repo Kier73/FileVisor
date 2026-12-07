@@ -12,9 +12,9 @@ Compatible consumers use FileVisor-backed streams and virtual resource handles r
 
 Canonical sequenced event frames, hash receipt chain, sparse logical-time index, verification, checkpoint boundaries, crash-safe resume, and observational replay. Replay never dispatches operations.
 
-### R1 — Observation ledger and artifact retention (first slice implemented)
+### R1 — Observation ledger and artifact retention (range reuse slice implemented)
 
-SHA-256 content-addressed storage with per-object and aggregate quotas. ObservationLedger writes receipts and optional references to the journal, never source payload bytes. Retention defaults off. Strong revision pins authorize reuse by default; weak pins require explicit opt-in; unknown pins never authorize reuse.
+SHA-256 content-addressed storage with per-object and aggregate quotas. ObservationLedger writes receipts and optional references to the journal, never source payload bytes. Retention defaults off. DuckDB query sessions now record exact byte-window receipts through this ledger, associate them with the consuming operation, and optionally retain the selected windows. A resumed FileVisor filesystem can load verified observation records, freshly discover the source revision, and assemble a requested range from matching retained windows. Strong revision pins authorize reuse by default; weak pins require explicit opt-in; unknown pins never authorize reuse. Missing or unretained windows are cache misses and are fetched again; corrupt objects or contradictory overlap fail closed.
 
 Remaining: reference-aware garbage collection, encryption/access control, expiry/deletion, and cross-process quota authority. Current quota lock is process-local.
 
@@ -34,7 +34,7 @@ This ledger is for deterministic operations only. It does not make external side
 
 ### R4 — Consistent session checkpoint and restore
 
-Compose journal boundary, operation frontier, observation ledger, interpreter snapshot, source pins, artifact references, and stream cursors. Restore verifies before exposing runtime state, revalidates source revisions before new reads, and re-authorizes pending work.
+The composed recovery envelope binds the session snapshot and operation projection at one journal cut. DuckDB query reads now emit operation-linked observation receipts and reuse events. The filesystem can reconstruct retained range coverage only after fresh source revision discovery; no payload retention is implied by a receipt. Remaining: bind the observation-use projection into the composed envelope itself, and make recovery verify that every referenced retained observation still resolves before resuming an interpreter that depends on it.
 
 ### R5 — Headless I/O runtime API
 
@@ -46,7 +46,7 @@ Kill runtime/interpreter at every operation boundary and restart in a fresh proc
 
 ### R7 — Consumer adapters and proof
 
-Demonstrate a Parquet query session checkpointed after result commit but before acknowledgement, then resumed in a fresh process. Reuse retained revision-valid ranges without fetching again; refetch explicitly when payload was not retained; refuse stale reuse when source revision changes.
+The DuckDB adapter now records operation-linked range observations and can reuse retained, revision-matching windows after a fresh filesystem/source discovery. End-to-end reuse is covered by an integration test. Remaining proof: exercise changed revisions, weak-pin opt-in, missing/corrupt retained objects, and crashes at each observation/operation cut in a fresh process.
 
 ### R8 — Multi-host lineage
 

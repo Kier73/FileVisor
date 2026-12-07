@@ -113,9 +113,75 @@ class DuckDBQuerySessionTests(unittest.TestCase):
                 self.assertEqual(published.status, "published")
             with JournalReader(data, index) as reader:
                 frames = list(reader.frames())
-            evidence = [frame.payload for frame in frames if frame.payload.get("kind") == "duckdb.observation"]
+            evidence = [frame.payload for frame in frames if frame.payload.get("kind") == "observation.recorded"]
             self.assertEqual(len(evidence), len(filesystem.observations))
             self.assertTrue(all(item["operation_id"] == result.operation_id for item in evidence))
+            self.assertTrue(all("data" not in item for item in evidence))
+
+    def test_retained_ranges_are_reused_after_fresh_revision_discovery(self):
+        duckdb = self.dependencies()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            payload = self.parquet_fixture(root)
+            original_source = FakeRangeSource(payload)
+            original_fs = create_filevisor_filesystem(
+                {"data.parquet": original_source}, block_size=65536
+            )
+            connection = duckdb.connect()
+            connection.register_filesystem(original_fs)
+            data, index, writer, artifacts, ledger = self.journal(root)
+            query = (
+                "SELECT sum(value) AS total FROM "
+                "read_parquet('filevisor://data.parquet') WHERE id < 100"
+            )
+            first = DuckDBQuerySession(
+                connection, original_fs, ledger, retain_observations=True
+            ).execute(
+                query, idempotency_key="retain-query", source_paths=["data.parquet"],
+                logical_time=1, deterministic=True,
+            )
+            self.assertEqual(first.to_dict()["rows"], [[9900]])
+            self.assertGreater(artifacts.used_bytes, 0)
+            self.assertGreater(len(original_fs.observations), 0)
+            connection.close()
+
+            checkpoint = writer.checkpoint()
+            writer.close()
+            with JournalWriter.resume(data, index, checkpoint) as resumed_writer:
+                with JournalReader(data, index) as reader:
+                    recovered = OperationLedger.recover(reader, resumed_writer, artifacts)
+                    resumed_source = FakeRangeSource(payload)
+                    resumed_fs = create_filevisor_filesystem(
+                        {"data.parquet": resumed_source},
+                        block_size=65536,
+                        observation_reader=reader,
+                        artifact_store=artifacts,
+                    )
+                    resumed_connection = duckdb.connect()
+                    resumed_connection.register_filesystem(resumed_fs)
+                    second = DuckDBQuerySession(
+                        resumed_connection, resumed_fs, recovered
+                    ).execute(
+                        query, idempotency_key="reuse-query", source_paths=["data.parquet"],
+                        logical_time=2, deterministic=True,
+                    )
+                    self.assertEqual(second.to_dict()["rows"], [[9900]])
+                    self.assertGreater(len(resumed_fs.observation_uses), 0)
+                    self.assertEqual(
+                        resumed_source.request_count, 0,
+                        "a freshly pinned matching revision should be served from retained ranges",
+                    )
+                    resumed_connection.close()
+                with JournalReader(data, index) as final_reader:
+                    events = [
+                        frame.payload for frame in final_reader.frames()
+                        if frame.payload.get("kind") == "duckdb.observation.reused"
+                    ]
+                self.assertTrue(events)
+                self.assertTrue(
+                    all(item["operation_id"] == second.operation_id for item in events)
+                )
+
 
     def test_query_must_be_declared_deterministic_and_intent_is_bound(self):
         duckdb = self.dependencies()

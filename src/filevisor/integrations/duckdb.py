@@ -4,10 +4,19 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
-from ..contracts import ObservationReceipt, RevisionPin
+from ..artifacts import ArtifactStore, ObservationLedger, iter_observation_records
+from ..contracts import ObservationReceipt, ProtocolError, RevisionPin
+from ..journal import JournalReader
 
 
-def create_filevisor_filesystem(sources: dict, *, block_size: int = 65_536):
+def create_filevisor_filesystem(
+    sources: dict,
+    *,
+    block_size: int = 65_536,
+    observation_reader: JournalReader | None = None,
+    artifact_store: ArtifactStore | None = None,
+    allow_weak_observation_reuse: bool = False,
+):
     """Create a read-only fsspec filesystem backed by RemoteHTTPSource objects.
 
     The optional fsspec dependency is imported lazily. Each source is
@@ -19,6 +28,19 @@ def create_filevisor_filesystem(sources: dict, *, block_size: int = 65_536):
         raise ValueError("sources must map logical paths to RemoteHTTPSource instances")
     if type(block_size) is not int or block_size < 1 or block_size > 65_536:
         raise ValueError("block_size must be between 1 and 65,536 bytes")
+
+    if type(allow_weak_observation_reuse) is not bool:
+        raise TypeError("allow_weak_observation_reuse must be a Boolean")
+    if observation_reader is not None:
+        if not isinstance(observation_reader, JournalReader):
+            raise TypeError("observation_reader must be a JournalReader or None")
+        if not isinstance(artifact_store, ArtifactStore):
+            raise TypeError("artifact_store is required with observation_reader")
+        retained_records = tuple(iter_observation_records(observation_reader))
+    else:
+        if artifact_store is not None:
+            raise ValueError("artifact_store requires an observation_reader")
+        retained_records = ()
 
     try:
         from fsspec.spec import AbstractBufferedFile, AbstractFileSystem
@@ -48,6 +70,21 @@ def create_filevisor_filesystem(sources: dict, *, block_size: int = 65_536):
             cursor = start
             while cursor < end:
                 length = min(chunk_size, end - cursor)
+                retained = self.fs._read_retained_range(
+                    self.source, self.path, cursor, length
+                )
+                if retained is not None:
+                    data, record_digests = retained
+                    self.fs.observation_uses.append({
+                        "path": self.path,
+                        "start": cursor,
+                        "end": cursor + length - 1,
+                        "record_digests": list(record_digests),
+                    })
+                    chunks.append(data)
+                    cursor += length
+                    continue
+
                 observation = self.source.read_range(cursor, length)
                 if observation.start != cursor or len(observation.data) != length:
                     raise IOError("FileVisor returned an incomplete range to fsspec")
@@ -72,6 +109,11 @@ def create_filevisor_filesystem(sources: dict, *, block_size: int = 65_536):
             self.sources = dict(source_map)
             self.block_size = block_size
             self.observations = []
+            self.observation_data = []
+            self.observation_uses = []
+            self.retained_records = retained_records
+            self.artifact_store = artifact_store
+            self.allow_weak_observation_reuse = allow_weak_observation_reuse
 
         @classmethod
         def _strip_protocol(cls, path):
@@ -89,8 +131,18 @@ def create_filevisor_filesystem(sources: dict, *, block_size: int = 65_536):
         def _descriptor(self, path):
             key, source = self._source(path)
             if source.cached_descriptor is None:
-                bootstrap = source.read_range(0, 1)
-                self._record_observation(source, key, bootstrap)
+                if self.retained_records:
+                    # A fresh descriptor establishes the revision before any
+                    # retained bytes are eligible for reuse. If HEAD is not
+                    # supported, a range bootstrap performs that admission.
+                    try:
+                        source.describe()
+                    except ProtocolError:
+                        bootstrap = source.read_range(0, 1)
+                        self._record_observation(source, key, bootstrap)
+                else:
+                    bootstrap = source.read_range(0, 1)
+                    self._record_observation(source, key, bootstrap)
             return key, source, source.describe()
 
         def revision_pins(self, paths):
@@ -133,6 +185,20 @@ def create_filevisor_filesystem(sources: dict, *, block_size: int = 65_536):
                 "revision_strength": descriptor.revision_strength,
             }
 
+        def _read_retained_range(self, source, path, start, length):
+            if not self.retained_records:
+                return None
+            current_revision = RevisionPin.from_descriptor(source.describe())
+            return ObservationLedger.read_covered_range(
+                self.retained_records,
+                self.artifact_store,
+                path=path,
+                start=start,
+                length=length,
+                current_revision=current_revision,
+                allow_weak_revision=self.allow_weak_observation_reuse,
+            )
+
         def _record_observation(self, source, path, observation):
             descriptor = source.describe()
             receipt = ObservationReceipt.create(
@@ -156,6 +222,7 @@ def create_filevisor_filesystem(sources: dict, *, block_size: int = 65_536):
                 },
             )
             self.observations.append(receipt.to_dict())
+            self.observation_data.append(observation.data)
 
         def to_dict(self):
             return {
@@ -176,6 +243,7 @@ def create_filevisor_filesystem(sources: dict, *, block_size: int = 65_536):
                     for path, source in sorted(self.sources.items())
                 ],
                 "observations": list(self.observations),
+                "reused_observations": list(self.observation_uses),
             }
 
         def _open(self, path, mode="rb", block_size=None, **kwargs):
