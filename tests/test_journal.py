@@ -111,5 +111,20 @@ class JournalTests(unittest.TestCase):
                 writer.append(1, {"payload": "x" * 64})
 
 
+    def test_verify_is_repeatable_and_reader_remains_usable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory) / "journal.fvjr"
+            index = Path(directory) / "journal.fvji"
+            with JournalWriter(data, index) as writer:
+                writer.append(1, {"kind": "first"})
+                writer.append(2, {"kind": "second"})
+            with JournalReader(data, index) as reader:
+                self.assertEqual(reader.verify(), 2)
+                self.assertEqual(reader.verify(), 2)
+                self.assertEqual([frame.payload["kind"] for frame in reader.frames()],
+                                 ["first", "second"])
+
+
+
 if __name__ == "__main__":
     unittest.main()

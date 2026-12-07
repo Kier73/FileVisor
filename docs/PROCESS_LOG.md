@@ -58,3 +58,8 @@ Implemented the first composed recovery cut:
 - Classification is diagnostic-only; it never authorizes source reuse, snapshot restore, operation replay, or publication.
 
 Boundary: the envelope binds a session snapshot and operation projection. It does not yet establish an external current-head/anti-rollback authority, nor does it prove abrupt OS-process termination for FileVisor itself. E-CPU's subprocess harness is the model for that next proof.
+
+
+### Verification correction — repeatable journal validation
+
+The first composed-envelope CI run exposed an existing JournalReader lifecycle defect: verify() closed its persistent sparse-index file handle, so a second verification on the same reader raised an I/O-on-closed-file error. The new recovery verifier legitimately verifies the same prefix after OperationLedger.recover has already verified it. Changed verify() to open a short-lived index handle for each verification and added a regression proving repeated verification and subsequent frame iteration remain usable. The initial failure was isolated to this reader-handle lifecycle; integration bridges and live range smoke passed in that run.
