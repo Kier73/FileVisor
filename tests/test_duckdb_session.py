@@ -111,6 +111,11 @@ class DuckDBQuerySessionTests(unittest.TestCase):
                 self.assertEqual(source.request_count, reads_at_commit)
                 published = resumed.acknowledge(replay, logical_time=3)
                 self.assertEqual(published.status, "published")
+            with JournalReader(data, index) as reader:
+                frames = list(reader.frames())
+            evidence = [frame.payload for frame in frames if frame.payload.get("kind") == "duckdb.observation"]
+            self.assertEqual(len(evidence), len(filesystem.observations))
+            self.assertTrue(all(item["operation_id"] == result.operation_id for item in evidence))
 
     def test_query_must_be_declared_deterministic_and_intent_is_bound(self):
         duckdb = self.dependencies()

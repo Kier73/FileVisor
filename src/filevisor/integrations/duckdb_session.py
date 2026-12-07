@@ -177,6 +177,7 @@ class DuckDBQuerySession:
         self._validate_select(query)
         if not hasattr(self.filesystem, "revision_pins"):
             raise DuckDBSessionError("filesystem does not expose revision-bound source pins")
+        observation_start = len(getattr(self.filesystem, "observations", ()))
         pins = self.filesystem.revision_pins(paths)
         backend = self.backend_fingerprint()
         descriptor = {
@@ -199,6 +200,14 @@ class DuckDBQuerySession:
             columns = [str(item[0]) for item in description]
             rows = cursor.fetchall()
             result_bytes = _pack_result(columns, rows)
+            manifest = self.filesystem.to_dict()
+            receipts = manifest.get("observations", [])[observation_start:]
+            for receipt in receipts:
+                self.ledger.journal.append(logical_time, {
+                    "kind": "duckdb.observation",
+                    "operation_id": prepared.operation_id,
+                    "receipt": receipt,
+                })
         except Exception:
             # PREPARED remains durable. A retry must revalidate the same pins.
             raise

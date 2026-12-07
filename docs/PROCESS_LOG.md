@@ -28,6 +28,7 @@ Added the first DuckDB query-session boundary:
 - Only one parsed SELECT statement is admitted. The caller must explicitly assert determinism; volatile SQL functions and side-effecting UDFs remain the caller's responsibility and are not automatically proven absent.
 - Backend fingerprint binds the DuckDB version and adapter schema.
 - Result rows are encoded as canonical, typed JSON for supported scalar and nested values; arbitrary pickle/deserialization is deliberately avoided.
+- Exact observation receipts acquired during the query are appended as separate operation-linked journal events before the result commit; source payload bytes remain outside the journal.
 - The operation ledger commits the encoded result artifact before publication acknowledgement.
 - A committed result is replayed from the artifact store without requiring a live DuckDB connection, re-reading source bytes, or re-entering the interpreter.
 - A still-prepared operation requires the same intent, backend fingerprint, and freshly obtained source pins before it can be retried.
