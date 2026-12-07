@@ -47,6 +47,12 @@ class OperationLedger:
         self.artifacts=artifacts
         self._states:dict[str,OperationState]={}
 
+    def get_state(self, operation_id: str) -> OperationState | None:
+        """Return the known state for an exact operation identity, if present."""
+        if not isinstance(operation_id, str) or not _HEX.fullmatch(operation_id):
+            raise ValueError("operation_id must be a SHA-256 identity")
+        return self._states.get(operation_id)
+
     def prepare(self,namespace,idempotency_key,descriptor,*,logical_time:int)->OperationState:
         op_id=operation_identity(namespace,idempotency_key)
         if not isinstance(descriptor,Mapping): raise TypeError("descriptor must be a mapping")

@@ -22,7 +22,9 @@ Remaining: reference-aware garbage collection, encryption/access control, expiry
 
 src/filevisor/sessions.py defines an immutable checkpoint envelope binding an opaque interpreter snapshot artifact to a journal checkpoint, interpreter/backend fingerprint, source revision pins, logical time, and transport/result cursors. Restore validates integrity and dependencies before returning snapshot bytes. It does not deserialize interpreter state or perform network revalidation; caller-supplied pins must come from fresh revalidation.
 
-Remaining: interpreter-owned snapshot schemas and migrations; concrete DuckDB and PDF session adapters; durable checkpoint discovery.
+The DuckDB adapter now has a concrete query-result recovery path, not a connection snapshot. Committed SELECT results are stored as artifacts and can be replayed without reconstructing the in-memory DuckDB connection. Uncommitted work still requires a live compatible backend and fresh source pins.
+
+Remaining: interpreter-owned state schemas and migrations; PDF session adapter; durable checkpoint discovery.
 
 ### R3 — Semantic operation/effect ledger (first pure-operation slice implemented)
 

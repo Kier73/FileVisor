@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
-from ..contracts import ObservationReceipt
+from ..contracts import ObservationReceipt, RevisionPin
 
 
 def create_filevisor_filesystem(sources: dict, *, block_size: int = 65_536):
@@ -92,6 +92,20 @@ def create_filevisor_filesystem(sources: dict, *, block_size: int = 65_536):
                 bootstrap = source.read_range(0, 1)
                 self._record_observation(source, key, bootstrap)
             return key, source, source.describe()
+
+        def revision_pins(self, paths):
+            """Return exact revision pins for named logical sources, bootstrapping as needed."""
+            if not isinstance(paths, (list, tuple)) or not paths:
+                raise ValueError("paths must be a non-empty list or tuple")
+            pins = []
+            for path in paths:
+                _, _, descriptor = self._descriptor(path)
+                if descriptor.revision_strength == "unknown":
+                    raise PermissionError("unknown source revision cannot authorize a DuckDB query")
+                pins.append(RevisionPin.from_descriptor(descriptor))
+            if len({pin.source_id for pin in pins}) != len(pins):
+                raise ValueError("source paths must resolve to distinct source identities")
+            return tuple(pins)
 
         def modified(self, path):
             _, _, descriptor = self._descriptor(path)
