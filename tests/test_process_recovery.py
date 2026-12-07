@@ -109,5 +109,62 @@ class FileVisorProcessRecoveryTests(unittest.TestCase):
 
 
 
+    def test_hard_kill_after_retained_observation_reuses_evidence_before_commit(self):
+        root = Path(__file__).resolve().parents[1]
+        worker = root / "tests" / "helpers" / "filevisor_crash_worker.py"
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            env = os.environ.copy()
+            env["PYTHONPATH"] = str(root / "src") + os.pathsep + env.get("PYTHONPATH", "")
+            child = subprocess.Popen(
+                [sys.executable, str(worker), "prepare-observed", str(state)],
+                cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            marker = state / "observed-prepared.marker"
+            deadline = time.monotonic() + 20
+            try:
+                while time.monotonic() < deadline and not marker.exists():
+                    if child.poll() is not None:
+                        stdout, stderr = child.communicate(timeout=2)
+                        self.fail(f"observation worker exited early: {stdout}\\n{stderr}")
+                    time.sleep(0.05)
+                self.assertTrue(marker.exists(), "child did not persist the retained observation")
+                import json
+                metadata = json.loads(
+                    (state / "observed-prepared.json").read_text(encoding="utf-8")
+                )
+                self.assertEqual(marker.read_text(encoding="utf-8"), metadata["record_digest"])
+                self.assertFalse((state / "backend.calls").exists())
+                child.kill()
+                child.wait(timeout=5)
+                child.communicate(timeout=5)
+                self.assertNotEqual(child.returncode, 0)
+                self.assertFalse((state / "backend.calls").exists())
+
+                resumed = subprocess.run(
+                    [sys.executable, str(worker), "resume-observed", str(state)],
+                    cwd=root, env=env, capture_output=True, text=True, timeout=20,
+                )
+                self.assertEqual(resumed.returncode, 0, resumed.stdout + "\\n" + resumed.stderr)
+                self.assertEqual((state / "restored.result").read_text(encoding="utf-8"), "answer=84")
+                self.assertEqual((state / "backend.calls").read_text(encoding="utf-8"), "1")
+
+                inspected = subprocess.run(
+                    [sys.executable, str(worker), "inspect-published", str(state)],
+                    cwd=root, env=env, capture_output=True, text=True, timeout=20,
+                )
+                self.assertEqual(inspected.returncode, 0, inspected.stdout + "\\n" + inspected.stderr)
+                self.assertEqual(
+                    (state / "published.inspected").read_text(encoding="utf-8"),
+                    metadata["operation_id"],
+                )
+                self.assertEqual((state / "backend.calls").read_text(encoding="utf-8"), "1")
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=5)
+
+
+
 if __name__ == "__main__":
     unittest.main()

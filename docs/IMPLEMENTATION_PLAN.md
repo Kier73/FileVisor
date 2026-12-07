@@ -42,9 +42,9 @@ Typed describe, read, stream, query, navigate, retain, checkpoint, resume, and e
 
 ### R6 — Crash/recovery fault matrix (first process-boundary cuts implemented)
 
-The subprocess suite covers a hard kill immediately after durable PREPARED and a hard kill after durable COMMITTED but before publication acknowledgement. PREPARED recovery reconstructs state in a fresh interpreter and retries the same operation identity once; a third process verifies PUBLISHED without backend re-entry. COMMITTED recovery reads and republishes the committed artifact without executing the operation again. Journal unit tests separately cover torn suffix truncation.
+The subprocess suite covers a hard kill immediately after durable PREPARED; after a retained observation is journaled while the operation is still PREPARED; and after durable COMMITTED but before publication acknowledgement. The observation cut recovers the receipt and artifact in a fresh interpreter, matches them against a fixture pin representing fresh source revalidation, and completes the same operation without fetching the range again. A third process verifies PUBLISHED without backend re-entry. COMMITTED recovery reads and republishes the committed artifact without executing the operation again. Journal unit tests separately cover torn suffix truncation.
 
-Remaining cuts: observation receipt/artifact written while the consuming operation is still PREPARED; artifact publication before the journal reference; process death between operation-published append and external acknowledgement; repeated hard kills during restore/republication.
+Remaining cuts: artifact publication before the journal reference; process death between operation-published append and external acknowledgement; repeated hard kills during restore/republication; a real remote validator change during the observation-recovery scenario.
 
 ### R7 — Consumer adapters and proof
 

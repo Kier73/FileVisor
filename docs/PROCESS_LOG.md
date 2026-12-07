@@ -135,3 +135,15 @@ Added a second process-death path at the earlier operation cut:
 5. A third fresh interpreter reconstructs PUBLISHED state and reads the committed result while confirming the backend counter remains one.
 
 This complements the committed-before-publication kill test: PREPARED state is retriable after dependency validation; COMMITTED state is not re-executed and only needs publication/delivery. Both tests remain local-process experiments, not proof of distributed external-side-effect exactly-once semantics.
+
+
+## 2026-12-07 — Session 024: hard-kill recovery with retained observation before commit
+
+Added a process-death test between observation acquisition and operation commit.
+
+- The first process prepares an operation, explicitly retains one bounded byte observation, writes its receipt/artifact reference with the consuming operation ID, captures the journal cut, and blocks before backend entry/commit.
+- The supervisor hard-kills that process after the durable marker appears.
+- A fresh process reconstructs the still-PREPARED operation and observation record, verifies operation linkage, and resolves the exact retained bytes against a supplied strong current revision pin. The fixture pin represents a successful source revalidation; this particular test does not perform a network validator request.
+- The fresh process completes and publishes the same deterministic operation from the retained evidence. A third process verifies PUBLISHED and the committed result; the backend-entry counter remains one.
+
+This proves that observation evidence can be retained independently of an uncommitted operation and can survive process loss without conflating receipt metadata with payload retention. It does not yet prove artifact-store transaction atomicity if the process dies between the object rename/fsync and the journal event that references it; unreferenced content-addressed objects remain a possible orphan and require later cleanup/GC.
