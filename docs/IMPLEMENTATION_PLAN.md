@@ -46,7 +46,9 @@ Kill runtime/interpreter at every operation boundary and restart in a fresh proc
 
 ### R7 — Consumer adapters and proof
 
-The DuckDB adapter now records operation-linked range observations and can reuse retained, revision-matching windows after a fresh filesystem/source discovery. End-to-end reuse is covered by an integration test. Remaining proof: exercise changed revisions, weak-pin opt-in, missing/corrupt retained objects, and crashes at each observation/operation cut in a fresh process.
+The DuckDB adapter records operation-linked range observations and reuses retained windows only after fresh source revision discovery. Integration tests prove reuse for matching strong revisions and refetch for changed revisions. Observation-ledger tests cover partial-range stitching, exact logical path and source/revision matching, total-length agreement, weak-pin opt-in, unknown-pin refusal, missing-object cache misses, corrupt-object refusal, and conflicting-overlap refusal.
+
+Remaining proof: run a full subprocess crash matrix at each observation/operation cut, and exercise the same refusal paths against a real remote server that changes validators or range behavior between sessions.
 
 ### R8 — Recovery lineage and current-head authority (local reference slice implemented)
 

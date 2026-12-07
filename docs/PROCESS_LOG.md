@@ -109,3 +109,16 @@ Proof boundary: this establishes local CAS monotonicity while the authority data
 ### Recovery-lineage continuity refinement
 
 A follow-up review found that a larger journal sequence alone does not prove append-only continuation. The head now records both the prior journal sequence and terminal receipt. Seal/verify require a RecoveryEnvelope to match a verified JournalReader and OperationLedger projection, and the next journal must contain the exact previous terminal receipt at its sealed frontier. Added a fork test in which an internally valid but divergent journal has a higher sequence; the authority refuses it.
+
+
+## 2026-12-07 — Session 022: retained-observation refusal matrix
+
+Expanded the evidence-continuity proof around the positive reuse case.
+
+- A requested window can be assembled from multiple retained observations; the returned lineage names every contributing observation-record digest.
+- Reuse requires matching logical path, source identity, revision identity, revision strength, and (when recorded and known) total source length.
+- Weak revision observations remain unavailable by default and become eligible only under explicit opt-in. Unknown-strength observations never become reusable.
+- Missing retained objects produce a cache miss so the caller can refetch. Corrupt objects and contradictory overlapping bytes fail closed.
+- A changed source revision integration test confirms the DuckDB adapter does not reuse old retained windows and instead performs fresh range reads.
+
+The test suite now distinguishes an unavailable evidence object from a corrupted evidence object: the former is recoverable by re-observation, the latter indicates an integrity failure and is not silently bypassed.

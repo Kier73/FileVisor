@@ -198,7 +198,7 @@ class ObservationReceipt:
     @classmethod
     def create(
         cls, *, source_id: str, revision_id: str,
-        locator: Mapping[str, int], result_digest: str,
+        locator: Mapping[str, Any], result_digest: str,
         epistemic_status: str, evidence_scope: str,
         resources: Mapping[str, int],
         revision_strength: str = "unknown",
