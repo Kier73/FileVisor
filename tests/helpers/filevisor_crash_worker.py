@@ -245,13 +245,13 @@ def retry_prepared():
         count = int(calls_path.read_text(encoding="utf-8")) if calls_path.exists() else 0
         durable_text(calls_path, str(count + 1))
         ledger.commit(operation_id, b"answer=84", logical_time=3)
+        durable_text(ROOT / "restored.result", "answer=84")
         ledger.publish(operation_id, logical_time=4)
         checkpoint = writer.checkpoint()
         durable_json(ROOT / "published.json", {
             "operation_id": operation_id,
             "checkpoint": checkpoint.to_dict(),
         })
-        durable_text(ROOT / "restored.result", "answer=84")
     finally:
         writer.close()
 
@@ -382,13 +382,13 @@ def resume_observed():
         count = int(calls_path.read_text(encoding="utf-8")) if calls_path.exists() else 0
         durable_text(calls_path, str(count + 1))
         ledger.commit(operation_id, recovered_bytes, logical_time=4)
+        durable_text(ROOT / "restored.result", recovered_bytes.decode("ascii"))
         ledger.publish(operation_id, logical_time=5)
         checkpoint = writer.checkpoint()
         durable_json(ROOT / "published.json", {
             "operation_id": operation_id,
             "checkpoint": checkpoint.to_dict(),
         })
-        durable_text(ROOT / "restored.result", recovered_bytes.decode("ascii"))
     finally:
         writer.close()
 
