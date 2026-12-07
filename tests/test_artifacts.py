@@ -78,6 +78,64 @@ class ArtifactStoreTests(unittest.TestCase):
         with self.assertRaises(ArtifactQuotaExceeded):
             store.put(b"x")
 
+
+    def test_gc_dry_run_reports_candidates_without_deleting(self):
+        live = self.store.put(b"live-root")
+        orphan = self.store.put(b"orphan-object")
+        report = self.store.collect_unreferenced([live])
+        self.assertTrue(report.dry_run)
+        self.assertEqual(report.candidate_refs, (orphan,))
+        self.assertEqual(report.deleted_refs, ())
+        self.assertEqual(report.candidate_bytes, len(b"orphan-object"))
+        self.assertEqual(self.store.get(live), b"live-root")
+        self.assertEqual(self.store.get(orphan), b"orphan-object")
+
+    def test_gc_requires_complete_catalogue_and_quiescence_before_sweep(self):
+        live = self.store.put(b"live-root")
+        orphan = self.store.put(b"orphan-object")
+        with self.assertRaises(Exception):
+            self.store.collect_unreferenced(
+                [live], dry_run=False, catalog_complete=False,
+                caller_asserts_quiescent=True,
+            )
+        with self.assertRaises(Exception):
+            self.store.collect_unreferenced(
+                [live], dry_run=False, catalog_complete=True,
+                caller_asserts_quiescent=False,
+            )
+        self.assertEqual(self.store.get(orphan), b"orphan-object")
+
+    def test_gc_sweeps_only_with_complete_catalogue_and_quiescence(self):
+        live = self.store.put(b"live-root")
+        orphan = self.store.put(b"orphan-object")
+        report = self.store.collect_unreferenced(
+            [live], dry_run=False, catalog_complete=True,
+            caller_asserts_quiescent=True,
+        )
+        self.assertFalse(report.dry_run)
+        self.assertEqual(report.deleted_refs, (orphan,))
+        self.assertEqual(report.deleted_bytes, len(b"orphan-object"))
+        self.assertEqual(self.store.get(live), b"live-root")
+        with self.assertRaises(ArtifactMissingError):
+            self.store.get(orphan)
+
+    def test_gc_fails_closed_when_a_declared_live_root_is_missing_or_corrupt(self):
+        live = self.store.put(b"live-root")
+        orphan = self.store.put(b"orphan-object")
+        self.store._path_for(live.sha256).write_bytes(b"tampered")
+        with self.assertRaises(ArtifactIntegrityError):
+            self.store.collect_unreferenced(
+                [live], dry_run=False, catalog_complete=True,
+                caller_asserts_quiescent=True,
+            )
+        self.assertTrue(self.store._path_for(orphan.sha256).exists())
+
+    def test_gc_refuses_unexpected_catalogue_entries(self):
+        (self.store.objects_dir / "zz").mkdir()
+        (self.store.objects_dir / "zz" / "not-a-content-address").write_bytes(b"unknown")
+        with self.assertRaises(ArtifactIntegrityError):
+            self.store.collect_unreferenced([], dry_run=True)
+
     def test_non_bytes_are_rejected(self):
         with self.assertRaises(TypeError):
             self.store.put(bytearray(DATA))

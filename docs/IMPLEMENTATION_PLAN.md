@@ -75,3 +75,10 @@ The SQLite authority proves local monotonic advancement and concurrent-writer fe
 - Add crash cuts around observation receipt persistence, artifact publication, operation commit, and result publication; test missing/torn/corrupt artifacts separately from source revision changes.
 - Implement or integrate a separately deployed fixed-membership authority for quorum-backed current-head reads and compare-and-advance. Local SQLite is a development/reference implementation only.
 - Qualify SQLite/authority crash durability and storage rollback assumptions on supported filesystems before making stronger durability claims.
+
+
+### Artifact-store reference-aware collection
+
+ArtifactStore now supports a dry-run-first mark-and-sweep pass. RecoveryEnvelope.referenced_artifacts() exports the snapshot, committed operation-result, and retained observation objects rooted by that envelope. A destructive sweep additionally requires an explicit complete-catalogue assertion and caller-confirmed quiescence across every process sharing the store. The implementation verifies every declared live object and refuses malformed catalogue entries before deletion.
+
+This remains a caller-coordinated local-store operation: ArtifactStore's lock is process-local, and the store cannot independently prove that all journals, standalone checkpoints, envelopes, or writers were included. No automatic/background collection is performed.

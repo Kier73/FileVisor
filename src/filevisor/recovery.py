@@ -6,7 +6,7 @@ import json
 import re
 from typing import Any, Mapping
 
-from .artifacts import ArtifactStoreError, ObservationLedger
+from .artifacts import ArtifactRef, ArtifactStoreError, ObservationLedger
 from .contracts import SourceChangedError, canonical_json, digest
 from .journal import JournalCheckpoint, JournalError, JournalReader
 from .operations import OperationLedger, OperationResultUnavailable
@@ -347,6 +347,40 @@ class RecoveryEnvelope:
                 raise RecoveryEnvelopeError("reused observation evidence is incomplete or unavailable")
 
         return True
+
+
+    def referenced_artifacts(self) -> tuple[ArtifactRef, ...]:
+        """Return the artifact roots carried by this envelope.
+
+        This is one input to a complete store-wide catalogue, not proof that
+        the envelope is the only durable root in the store.
+        """
+        if not self.verify():
+            raise RecoveryEnvelopeError("recovery envelope failed verification")
+        roots: dict[str, ArtifactRef] = {self.session.snapshot.sha256: self.session.snapshot}
+        for operation in self.operations:
+            raw_result = operation.get("result")
+            if raw_result is not None:
+                ref = ArtifactRef.from_dict(raw_result)
+                previous = roots.get(ref.sha256)
+                if previous is not None and previous.byte_count != ref.byte_count:
+                    raise RecoveryEnvelopeError("conflicting artifact lengths in operation roots")
+                roots[ref.sha256] = ref
+        for event in self.observations:
+            if event.get("kind") != "observation.recorded":
+                continue
+            record = event.get("record")
+            if not isinstance(record, Mapping):
+                raise RecoveryEnvelopeError("observation root has no record")
+            raw_artifact = record.get("artifact")
+            if raw_artifact is None:
+                continue
+            ref = ArtifactRef.from_dict(raw_artifact)
+            previous = roots.get(ref.sha256)
+            if previous is not None and previous.byte_count != ref.byte_count:
+                raise RecoveryEnvelopeError("conflicting artifact lengths in observation roots")
+            roots[ref.sha256] = ref
+        return tuple(roots[key] for key in sorted(roots))
 
     def verify_against(self, reader: JournalReader, ledger: OperationLedger):
         if not self.verify():

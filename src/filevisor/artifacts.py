@@ -13,7 +13,7 @@ import re
 import stat
 import tempfile
 import threading
-from typing import Any, Iterator, Mapping
+from typing import Any, Iterable, Iterator, Mapping
 
 from .contracts import (
     FileVisorError,
@@ -84,6 +84,27 @@ class ArtifactRef:
             return cls(value["sha256"], value["byte_count"])
         except (TypeError, ValueError) as exc:
             raise ArtifactIntegrityError("invalid artifact reference") from exc
+
+
+
+@dataclass(frozen=True)
+class ArtifactGCReport:
+    """Dry-run or completed result of a caller-authorized mark-and-sweep pass."""
+
+    dry_run: bool
+    catalog_complete: bool
+    caller_asserts_quiescent: bool
+    referenced_count: int
+    candidate_refs: tuple[ArtifactRef, ...]
+    deleted_refs: tuple[ArtifactRef, ...]
+
+    @property
+    def candidate_bytes(self) -> int:
+        return sum(ref.byte_count for ref in self.candidate_refs)
+
+    @property
+    def deleted_bytes(self) -> int:
+        return sum(ref.byte_count for ref in self.deleted_refs)
 
 
 class ArtifactStore:
@@ -209,6 +230,121 @@ class ArtifactStore:
             if path.is_symlink():
                 raise ArtifactIntegrityError("artifact target must not be a symlink")
             return self._read_verified(path, ref)
+
+
+    def collect_unreferenced(
+        self,
+        referenced: Iterable[ArtifactRef],
+        *,
+        dry_run: bool = True,
+        catalog_complete: bool = False,
+        caller_asserts_quiescent: bool = False,
+    ) -> ArtifactGCReport:
+        """Inventory unreferenced objects and optionally sweep them under strict preconditions.
+
+        The caller must provide roots from every journal, session checkpoint,
+        recovery envelope, operation result, observation record, and external
+        artifact reference that may still be restored. Deletion is refused
+        unless the caller explicitly certifies that catalogue as complete and
+        that all writers sharing this store are quiescent.
+
+        The lock is process-local; the quiescence assertion is a caller
+        responsibility, not a distributed lease. Dry-run is the default.
+        Unknown paths, malformed object names, missing live references, and
+        corrupt live objects fail closed rather than being swept.
+        """
+        for name, value in (
+            ("dry_run", dry_run),
+            ("catalog_complete", catalog_complete),
+            ("caller_asserts_quiescent", caller_asserts_quiescent),
+        ):
+            if type(value) is not bool:
+                raise TypeError(f"{name} must be a Boolean")
+        if not dry_run and not catalog_complete:
+            raise ArtifactStoreError("destructive collection requires a complete reference catalogue")
+        if not dry_run and not caller_asserts_quiescent:
+            raise ArtifactStoreError("destructive collection requires caller-confirmed writer quiescence")
+
+        live: dict[str, ArtifactRef] = {}
+        for ref in referenced:
+            if not isinstance(ref, ArtifactRef):
+                raise TypeError("referenced entries must be ArtifactRef values")
+            existing = live.get(ref.sha256)
+            if existing is not None and existing.byte_count != ref.byte_count:
+                raise ArtifactIntegrityError("reference catalogue contains conflicting artifact lengths")
+            live[ref.sha256] = ref
+
+        with self._lock:
+            if self.objects_dir.is_symlink() or not self.objects_dir.is_dir():
+                raise ArtifactIntegrityError("artifact objects path must be a real directory")
+
+            # Verify every declared live root before considering any deletion.
+            for ref in live.values():
+                self.get(ref)
+
+            candidates: list[tuple[ArtifactRef, Path]] = []
+            try:
+                shard_entries = list(os.scandir(self.objects_dir))
+                for shard_entry in shard_entries:
+                    if (
+                        not shard_entry.is_dir(follow_symlinks=False)
+                        or not re.fullmatch(r"[0-9a-f]{2}", shard_entry.name)
+                    ):
+                        raise ArtifactIntegrityError("unexpected entry in artifact object catalogue")
+                    shard_path = Path(shard_entry.path)
+                    for object_entry in os.scandir(shard_path):
+                        if (
+                            object_entry.is_symlink()
+                            or not object_entry.is_file(follow_symlinks=False)
+                            or not re.fullmatch(r"[0-9a-f]{62}", object_entry.name)
+                        ):
+                            raise ArtifactIntegrityError("unexpected artifact object entry")
+                        sha256 = shard_entry.name + object_entry.name
+                        info = object_entry.stat(follow_symlinks=False)
+                        ref = ArtifactRef(sha256, info.st_size)
+                        known = live.get(sha256)
+                        if known is not None:
+                            if known.byte_count != ref.byte_count:
+                                raise ArtifactIntegrityError("live artifact length differs from catalogue")
+                            continue
+                        candidates.append((ref, Path(object_entry.path)))
+            except OSError as exc:
+                raise ArtifactIntegrityError("artifact catalogue could not be inventoried safely") from exc
+
+            candidates.sort(key=lambda item: item[0].sha256)
+            candidate_refs = tuple(ref for ref, _ in candidates)
+            deleted_refs: list[ArtifactRef] = []
+            if not dry_run:
+                touched_directories = set()
+                for ref, path in candidates:
+                    try:
+                        info = path.lstat()
+                    except FileNotFoundError as exc:
+                        raise ArtifactIntegrityError(
+                            "artifact catalogue changed during a quiescent collection"
+                        ) from exc
+                    if not stat.S_ISREG(info.st_mode) or info.st_size != ref.byte_count:
+                        raise ArtifactIntegrityError("orphan candidate changed during collection")
+                    path.unlink()
+                    touched_directories.add(path.parent)
+                    deleted_refs.append(ref)
+                for directory in touched_directories:
+                    self._fsync_directory(directory)
+                    try:
+                        directory.rmdir()
+                    except OSError:
+                        pass
+                if touched_directories:
+                    self._fsync_directory(self.objects_dir)
+
+            return ArtifactGCReport(
+                dry_run=dry_run,
+                catalog_complete=catalog_complete,
+                caller_asserts_quiescent=caller_asserts_quiescent,
+                referenced_count=len(live),
+                candidate_refs=candidate_refs,
+                deleted_refs=tuple(deleted_refs),
+            )
 
     @staticmethod
     def _fsync_directory(path: Path) -> None:
@@ -546,6 +682,7 @@ __all__ = [
     "ArtifactNotRetained",
     "ObservationReuseError",
     "ArtifactRef",
+    "ArtifactGCReport",
     "ArtifactStore",
     "ObservationRecord",
     "ObservationLedger",

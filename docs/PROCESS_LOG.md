@@ -170,3 +170,16 @@ Clarified the meaning of PUBLISHED and tested the external sink boundary.
 - Corrected the original recovery worker to write the local result sink before appending PUBLISHED.
 - Added a three-process crash test: the first process commits; the second process writes to a deterministic file sink and is hard-killed before the acknowledgement; the third process retries the same operation ID, confirms the exact same bytes already exist, then journals PUBLISHED; a fourth process verifies the published ledger and sink agree.
 - The test records two sink attempts but exactly one stable result object and one backend execution. This is an idempotent sink demonstration, not a claim that arbitrary HTTP calls or other non-idempotent external effects are exactly once.
+
+
+## 2026-12-07 — Session 027: reference-aware artifact collection
+
+Added an explicit, dry-run-first collector for content-addressed objects left behind when artifact publication succeeds but the journal reference is never appended.
+
+- ArtifactStore inventories only canonical two-hex shard directories and 62-hex object filenames. Symlinks, malformed names, and unexpected entries abort collection.
+- Declared live roots are resolved and content-verified before any deletion is considered.
+- RecoveryEnvelope.referenced_artifacts() enumerates this envelope's session snapshot, committed operation-result objects, and retained observation objects.
+- A destructive collection requires both `catalog_complete=True` and `caller_asserts_quiescent=True`. Without those exact assertions, the call refuses to delete. Dry-run is the default.
+- The collector returns structured candidate/deleted references and byte counts. It never decides that a caller-supplied partial catalogue is complete.
+
+The remaining trust boundary is explicit: this does not create a global catalogue or distributed lock. The caller must enumerate every durable reference, including envelopes and checkpoints stored outside a journal, and prevent writers in every process from racing the sweep. This is a maintenance primitive, not an automatic background service.

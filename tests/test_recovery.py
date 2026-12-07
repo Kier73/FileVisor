@@ -145,6 +145,30 @@ class RecoveryEnvelopeTests(unittest.TestCase):
             self.assertTrue(envelope.verify_against(reader, self.ledger))
 
 
+
+    def test_envelope_exports_snapshot_operation_and_observation_artifact_roots(self):
+        envelope, record = self._capture_with_reused_observation()
+        operation_id = envelope.operations[0]["operation_id"]
+        self.ledger.commit(operation_id, b"committed-query-result", logical_time=5)
+        enriched = RecoveryEnvelope.capture(
+            session_store=self.sessions,
+            ledger=self.ledger,
+            session_id="session-observation",
+            interpreter="duckdb.parquet",
+            backend_fingerprint=self.backend,
+            snapshot=b"opaque-observation-snapshot",
+            source_pins=envelope.session.source_pins,
+            cursors={"row": 2},
+            logical_time=6,
+        )
+        roots = {ref.sha256: ref for ref in enriched.referenced_artifacts()}
+        self.assertIn(enriched.session.snapshot.sha256, roots)
+        self.assertIn(record.artifact.sha256, roots)
+        result = enriched.operations[0]["result"]
+        self.assertIsNotNone(result)
+        self.assertIn(result["sha256"], roots)
+        self.assertEqual(len(roots), 3)
+
     def test_legacy_v1_envelope_remains_readable(self):
         current = self.capture()
         body = {
