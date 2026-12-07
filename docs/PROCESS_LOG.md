@@ -63,3 +63,17 @@ Boundary: the envelope binds a session snapshot and operation projection. It doe
 ### Verification correction — repeatable journal validation
 
 The first composed-envelope CI run exposed an existing JournalReader lifecycle defect: verify() closed its persistent sparse-index file handle, so a second verification on the same reader raised an I/O-on-closed-file error. The new recovery verifier legitimately verifies the same prefix after OperationLedger.recover has already verified it. Changed verify() to open a short-lived index handle for each verification and added a regression proving repeated verification and subsequent frame iteration remain usable. The initial failure was isolated to this reader-handle lifecycle; integration bridges and live range smoke passed in that run.
+
+
+## 2026-12-07 — Session 019: genuine FileVisor subprocess crash boundary
+
+Added a subprocess-level recovery regression modeled on E-CPU's PROCESS_CRASH_RECOVERY experiment:
+
+1. A child interpreter prepares a deterministic operation, records one backend entry, and commits its result artifact.
+2. It captures the composed session/operation envelope at the durable journal frontier.
+3. It atomically publishes and fsyncs the envelope and supervisor marker, then blocks before publication acknowledgement.
+4. The parent hard-kills the child without graceful shutdown.
+5. A fresh Python interpreter resumes the journal, reconstructs the operation ledger, verifies the envelope against the journal, validates the interpreter snapshot, and publishes the already-committed result.
+6. The test asserts the result is identical and the backend-entry counter remains exactly one.
+
+This is a process-death test over local durable files, not an in-process exception simulation. It does not claim power-loss durability, malicious-store authenticity, anti-rollback authority, or exactly-once behavior for arbitrary external side effects.
