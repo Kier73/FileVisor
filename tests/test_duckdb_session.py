@@ -183,6 +183,58 @@ class DuckDBQuerySessionTests(unittest.TestCase):
                 )
 
 
+
+    def test_retained_ranges_are_not_reused_after_source_revision_changes(self):
+        duckdb = self.dependencies()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            payload = self.parquet_fixture(root)
+            original_source = FakeRangeSource(payload, revision="b" * 64)
+            original_fs = create_filevisor_filesystem({"data.parquet": original_source})
+            connection = duckdb.connect()
+            connection.register_filesystem(original_fs)
+            data, index, writer, artifacts, ledger = self.journal(root)
+            query = (
+                "SELECT sum(value) AS total FROM "
+                "read_parquet('filevisor://data.parquet') WHERE id < 100"
+            )
+            first = DuckDBQuerySession(
+                connection, original_fs, ledger, retain_observations=True
+            ).execute(
+                query, idempotency_key="original-revision", source_paths=["data.parquet"],
+                logical_time=1, deterministic=True,
+            )
+            self.assertEqual(first.to_dict()["rows"], [[9900]])
+            connection.close()
+            checkpoint = writer.checkpoint()
+            writer.close()
+
+            with JournalWriter.resume(data, index, checkpoint) as resumed_writer:
+                with JournalReader(data, index) as reader:
+                    recovered = OperationLedger.recover(reader, resumed_writer, artifacts)
+                    changed_source = FakeRangeSource(payload, revision="c" * 64)
+                    changed_fs = create_filevisor_filesystem(
+                        {"data.parquet": changed_source},
+                        observation_reader=reader,
+                        artifact_store=artifacts,
+                    )
+                    resumed_connection = duckdb.connect()
+                    resumed_connection.register_filesystem(changed_fs)
+                    second = DuckDBQuerySession(
+                        resumed_connection, changed_fs, recovered
+                    ).execute(
+                        query, idempotency_key="changed-revision", source_paths=["data.parquet"],
+                        logical_time=2, deterministic=True,
+                    )
+                    self.assertEqual(second.to_dict()["rows"], [[9900]])
+                    self.assertGreater(
+                        changed_source.request_count, 0,
+                        "the changed revision must be read again, not served from old retained ranges",
+                    )
+                    self.assertEqual(changed_fs.observation_uses, [])
+                    self.assertGreater(len(changed_fs.observations), 0)
+                    resumed_connection.close()
+
     def test_query_must_be_declared_deterministic_and_intent_is_bound(self):
         duckdb = self.dependencies()
         with tempfile.TemporaryDirectory() as directory:

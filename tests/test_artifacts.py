@@ -206,6 +206,105 @@ class ObservationLedgerTests(unittest.TestCase):
         with self.assertRaises(ArtifactMissingError):
             self.ledger.read_retained(record, current_revision=pin)
 
+    def located_record(self, data, *, start, total_length, strength="strong", path="source.bin",
+                       revision="b" * 64, logical_time=1):
+        receipt = ObservationReceipt.create(
+            source_id="a" * 64,
+            revision_id=revision,
+            locator={
+                "path": path,
+                "start": start,
+                "end": start + len(data) - 1,
+                "total_length": total_length,
+            },
+            result_digest=hashlib.sha256(data).hexdigest(),
+            epistemic_status="exact",
+            evidence_scope="verified-range",
+            resources={"bytes_read": len(data), "requests": 1},
+            revision_strength=strength,
+        )
+        return self.ledger.record(
+            receipt, logical_time=logical_time, data=data, retain=True,
+        )
+
+    def test_read_covered_range_stitches_multiple_retained_windows(self):
+        left = self.located_record(b"abcd", start=0, total_length=8)
+        right = self.located_record(b"efgh", start=4, total_length=8, logical_time=2)
+        pin = RevisionPin("a" * 64, "b" * 64, "strong", size=8)
+        result = ObservationLedger.read_covered_range(
+            [left, right], self.store, path="source.bin", start=2, length=4,
+            current_revision=pin,
+        )
+        self.assertEqual(result[0], b"cdef")
+        self.assertEqual(set(result[1]), {left.record_digest, right.record_digest})
+
+    def test_read_covered_range_refuses_changed_revision_path_and_length(self):
+        record = self.located_record(b"abcd", start=0, total_length=8)
+        for path, revision, size in (
+            ("other.bin", "b" * 64, 8),
+            ("source.bin", "c" * 64, 8),
+            ("source.bin", "b" * 64, 9),
+        ):
+            with self.subTest(path=path, revision=revision, size=size):
+                pin = RevisionPin("a" * 64, revision, "strong", size=size)
+                result = ObservationLedger.read_covered_range(
+                    [record], self.store, path=path, start=0, length=4,
+                    current_revision=pin,
+                )
+                self.assertIsNone(result)
+
+    def test_read_covered_range_requires_weak_revision_opt_in_and_never_uses_unknown(self):
+        weak = self.located_record(
+            b"weak", start=0, total_length=8, strength="weak", logical_time=1
+        )
+        weak_pin = RevisionPin("a" * 64, "b" * 64, "weak", size=8)
+        self.assertIsNone(ObservationLedger.read_covered_range(
+            [weak], self.store, path="source.bin", start=0, length=4,
+            current_revision=weak_pin,
+        ))
+        allowed = ObservationLedger.read_covered_range(
+            [weak], self.store, path="source.bin", start=0, length=4,
+            current_revision=weak_pin, allow_weak_revision=True,
+        )
+        self.assertEqual(allowed[0], b"weak")
+
+        unknown = self.located_record(
+            b"unkn", start=0, total_length=8, strength="unknown", logical_time=2
+        )
+        unknown_pin = RevisionPin("a" * 64, "b" * 64, "unknown", size=8)
+        self.assertIsNone(ObservationLedger.read_covered_range(
+            [unknown], self.store, path="source.bin", start=0, length=4,
+            current_revision=unknown_pin, allow_weak_revision=True,
+        ))
+
+    def test_missing_retained_range_is_a_cache_miss_but_corruption_fails_closed(self):
+        missing = self.located_record(b"abcd", start=0, total_length=8)
+        self.store._path_for(missing.artifact.sha256).unlink()
+        pin = RevisionPin("a" * 64, "b" * 64, "strong", size=8)
+        self.assertIsNone(ObservationLedger.read_covered_range(
+            [missing], self.store, path="source.bin", start=0, length=4,
+            current_revision=pin,
+        ))
+
+        corrupt = self.located_record(b"efgh", start=4, total_length=8, logical_time=2)
+        self.store._path_for(corrupt.artifact.sha256).write_bytes(b"altered")
+        with self.assertRaises(ArtifactIntegrityError):
+            ObservationLedger.read_covered_range(
+                [corrupt], self.store, path="source.bin", start=4, length=4,
+                current_revision=pin,
+            )
+
+    def test_conflicting_overlapping_retained_windows_are_refused(self):
+        first = self.located_record(b"abcd", start=0, total_length=8)
+        second = self.located_record(b"ZZef", start=2, total_length=8, logical_time=2)
+        pin = RevisionPin("a" * 64, "b" * 64, "strong", size=8)
+        with self.assertRaises(ObservationReuseError):
+            ObservationLedger.read_covered_range(
+                [first, second], self.store, path="source.bin", start=0, length=6,
+                current_revision=pin,
+            )
+
+
     def test_record_digest_detects_modified_metadata(self):
         record = self.ledger.record(
             self.receipt, logical_time=1, data=DATA, retain=True,

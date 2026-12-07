@@ -471,6 +471,8 @@ class ObservationLedger:
             raise TypeError("allow_weak_revision must be a Boolean")
 
         end = start + length - 1
+        if current_revision.size is not None and end >= current_revision.size:
+            raise ObservationReuseError("requested byte window exceeds the freshly pinned source size")
         assembled = bytearray(length)
         covered = bytearray(length)
         used_records = []
@@ -492,18 +494,21 @@ class ObservationLedger:
                 or (receipt.revision_strength == "weak" and not allow_weak_revision)
             ):
                 continue
-            if record.artifact is None:
+            if (
+                "total_length" in locator
+                and current_revision.size is not None
+                and locator["total_length"] != current_revision.size
+            ):
+                continue
+            overlap_start = max(start, locator["start"])
+            overlap_end = min(end, locator["end"])
+            if overlap_start > overlap_end or record.artifact is None:
                 continue
             try:
                 data = artifact_store.get(record.artifact)
             except ArtifactMissingError:
                 # A missing retained object is an evidence gap, not permission
                 # to synthesize bytes or claim the observation never occurred.
-                continue
-
-            overlap_start = max(start, locator["start"])
-            overlap_end = min(end, locator["end"])
-            if overlap_start > overlap_end:
                 continue
             source_offset = overlap_start - locator["start"]
             target_offset = overlap_start - start
