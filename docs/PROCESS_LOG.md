@@ -122,3 +122,16 @@ Expanded the evidence-continuity proof around the positive reuse case.
 - A changed source revision integration test confirms the DuckDB adapter does not reuse old retained windows and instead performs fresh range reads.
 
 The test suite now distinguishes an unavailable evidence object from a corrupted evidence object: the former is recoverable by re-observation, the latter indicates an integrity failure and is not silently bypassed.
+
+
+## 2026-12-07 — Session 023: hard-kill recovery from PREPARED
+
+Added a second process-death path at the earlier operation cut:
+
+1. A child writes and fsyncs the PREPARED event and a journal checkpoint, publishes a supervisor marker, and blocks before entering the backend.
+2. The parent hard-kills it and verifies no backend-entry counter exists.
+3. A fresh interpreter resumes the exact checkpoint, reconstructs PREPARED state, repeats the same namespace/idempotency key/descriptor, and verifies that the identity remains stable.
+4. The fresh interpreter enters the pure test backend once, commits the result artifact, and publishes the operation.
+5. A third fresh interpreter reconstructs PUBLISHED state and reads the committed result while confirming the backend counter remains one.
+
+This complements the committed-before-publication kill test: PREPARED state is retriable after dependency validation; COMMITTED state is not re-executed and only needs publication/delivery. Both tests remain local-process experiments, not proof of distributed external-side-effect exactly-once semantics.

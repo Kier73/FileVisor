@@ -60,6 +60,88 @@ def prepare():
         time.sleep(1)
 
 
+
+def durable_json(path: Path, value):
+    durable_text(path, json.dumps(value, sort_keys=True, separators=(",", ":")))
+
+
+def prepare_only():
+    """Persist PREPARED and its exact journal cut, then wait to be hard-killed."""
+    artifacts = ArtifactStore(ARTIFACTS)
+    writer = JournalWriter(DATA, INDEX)
+    ledger = OperationLedger(writer, artifacts)
+    operation = ledger.prepare(
+        "crash-test-prepared",
+        "request-prepared-84",
+        {"kind": "pure-test-operation", "input": 84},
+        logical_time=1,
+    )
+    checkpoint = writer.checkpoint()
+    durable_json(ROOT / "prepared.json", {
+        "operation_id": operation.operation_id,
+        "checkpoint": checkpoint.to_dict(),
+    })
+    durable_text(ROOT / "prepared.marker", operation.operation_id)
+    while True:
+        time.sleep(1)
+
+
+def retry_prepared():
+    """Recover PREPARED in a fresh process and enter the backend exactly once."""
+    prepared = json.loads((ROOT / "prepared.json").read_text(encoding="utf-8"))
+    artifacts = ArtifactStore(ARTIFACTS)
+    writer = JournalWriter.resume(DATA, INDEX, prepared["checkpoint"])
+    try:
+        with JournalReader(DATA, INDEX) as reader:
+            ledger = OperationLedger.recover(reader, writer, artifacts)
+        operation_id = prepared["operation_id"]
+        state = ledger.get_state(operation_id)
+        if state is None or state.status != "prepared":
+            raise RuntimeError("recovered operation is not in PREPARED state")
+        operation = ledger.prepare(
+            "crash-test-prepared",
+            "request-prepared-84",
+            {"kind": "pure-test-operation", "input": 84},
+            logical_time=2,
+        )
+        if operation.operation_id != operation_id or operation.status != "prepared":
+            raise RuntimeError("idempotent prepared operation identity changed")
+
+        calls_path = ROOT / "backend.calls"
+        count = int(calls_path.read_text(encoding="utf-8")) if calls_path.exists() else 0
+        durable_text(calls_path, str(count + 1))
+        ledger.commit(operation_id, b"answer=84", logical_time=3)
+        ledger.publish(operation_id, logical_time=4)
+        checkpoint = writer.checkpoint()
+        durable_json(ROOT / "published.json", {
+            "operation_id": operation_id,
+            "checkpoint": checkpoint.to_dict(),
+        })
+        durable_text(ROOT / "restored.result", "answer=84")
+    finally:
+        writer.close()
+
+
+def inspect_published():
+    """A third process verifies PUBLISHED and reads the stable committed result."""
+    published = json.loads((ROOT / "published.json").read_text(encoding="utf-8"))
+    artifacts = ArtifactStore(ARTIFACTS)
+    writer = JournalWriter.resume(DATA, INDEX, published["checkpoint"])
+    try:
+        with JournalReader(DATA, INDEX) as reader:
+            ledger = OperationLedger.recover(reader, writer, artifacts)
+        operation = ledger.get_state(published["operation_id"])
+        if operation is None or operation.status != "published":
+            raise RuntimeError("fresh process did not recover PUBLISHED state")
+        if ledger.read_committed_result(operation.operation_id) != b"answer=84":
+            raise RuntimeError("published result artifact changed")
+        if (ROOT / "backend.calls").read_text(encoding="utf-8") != "1":
+            raise RuntimeError("published result caused unexpected backend re-entry")
+        durable_text(ROOT / "published.inspected", operation.operation_id)
+    finally:
+        writer.close()
+
+
 def restore():
     artifacts = ArtifactStore(ARTIFACTS)
     sessions = SessionCheckpointStore(artifacts)
@@ -85,10 +167,17 @@ def restore():
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
-        raise SystemExit("usage: worker.py prepare|restore ROOT")
-    if sys.argv[1] == "prepare":
-        prepare()
-    elif sys.argv[1] == "restore":
-        restore()
-    else:
-        raise SystemExit("unknown mode")
+        raise SystemExit(
+            "usage: worker.py prepare|restore|prepare-only|retry-prepared|inspect-published ROOT"
+        )
+    modes = {
+        "prepare": prepare,
+        "restore": restore,
+        "prepare-only": prepare_only,
+        "retry-prepared": retry_prepared,
+        "inspect-published": inspect_published,
+    }
+    try:
+        modes[sys.argv[1]]()
+    except KeyError as exc:
+        raise SystemExit("unknown mode") from exc

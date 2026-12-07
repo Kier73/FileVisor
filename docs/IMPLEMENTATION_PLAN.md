@@ -40,9 +40,11 @@ The composed recovery envelope binds the session snapshot and operation projecti
 
 Typed describe, read, stream, query, navigate, retain, checkpoint, resume, and export operations. Begin local/loopback and read-only. No arbitrary code execution or implicit remote writes.
 
-### R6 — Crash/recovery fault matrix
+### R6 — Crash/recovery fault matrix (first process-boundary cuts implemented)
 
-Kill runtime/interpreter at every operation boundary and restart in a fresh process. Distinguish restored, replayed, revalidated, refetched, migrated, and refused state.
+The subprocess suite covers a hard kill immediately after durable PREPARED and a hard kill after durable COMMITTED but before publication acknowledgement. PREPARED recovery reconstructs state in a fresh interpreter and retries the same operation identity once; a third process verifies PUBLISHED without backend re-entry. COMMITTED recovery reads and republishes the committed artifact without executing the operation again. Journal unit tests separately cover torn suffix truncation.
+
+Remaining cuts: observation receipt/artifact written while the consuming operation is still PREPARED; artifact publication before the journal reference; process death between operation-published append and external acknowledgement; repeated hard kills during restore/republication.
 
 ### R7 — Consumer adapters and proof
 
