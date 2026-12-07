@@ -135,6 +135,7 @@ class RecoveryLineageTests(unittest.TestCase):
                 membership_digest=MEMBERSHIP,
                 genesis_digest=GENESIS,
             )
+        self.lineage.seal(self.envelope("session-1", b"snapshot-1", 0))
         wrong_term = RecoveryLineage(
             self.authority,
             machine_id="filevisor-runtime-a",
