@@ -1,8 +1,10 @@
 """Idempotent commit ledger for deterministic operations.
 
-The ledger records operation authority and result delivery separately. It never
-executes an operation during recovery; a committed result can be read and
-republished without re-entering the interpreter that produced it.
+The ledger records operation authority and the caller's delivery acknowledgement
+separately. It never executes an operation during recovery; a committed result
+can be retried against a sink using operation_id as its stable idempotency key.
+The sink must deduplicate retries for at-most-once effects; FileVisor does not
+promise exactly-once delivery to arbitrary external systems.
 """
 from __future__ import annotations
 from dataclasses import dataclass
@@ -99,6 +101,13 @@ class OperationLedger:
         return committed
 
     def publish(self,operation_id:str,*,logical_time:int)->OperationState:
+        """Record delivery acknowledgement after the external sink accepts the result.
+
+        Callers should first read_committed_result and deliver it using operation_id
+        as the sink's stable idempotency key. If the process dies after sink delivery
+        but before this journal event, pending_publications() will return the operation
+        again. Only an idempotent/deduplicating sink can make that retry safe.
+        """
         with self.journal._lock:
             return self._publish_locked(operation_id,logical_time=logical_time)
 
@@ -122,6 +131,12 @@ class OperationLedger:
         except Exception as exc: raise OperationResultUnavailable("committed result artifact is unavailable") from exc
 
     def pending_publications(self)->tuple[OperationState,...]:
+        """Return committed results whose delivery acknowledgement is not journaled.
+
+        Repeated delivery attempts are expected after crashes. Use operation_id
+        as a stable sink idempotency key; this method cannot make an arbitrary
+        external side effect exactly once.
+        """
         with self.journal._lock:
             return tuple(s for s in self._states.values() if s.status=="committed")
 

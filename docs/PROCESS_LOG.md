@@ -159,3 +159,14 @@ Promoted observation history from journal-only side data into an explicit part o
 - A reused artifact missing from storage, corrupted, incomplete, tied to a different source revision, or lacking the required weak-pin opt-in blocks recovery. A retained observation that was recorded but never consumed does not block recovery merely because its artifact is unavailable.
 
 The recovery verifier is now an evidence-dependency validator as well as a journal/operation consistency validator. The tests cover valid reuse, missing consumed evidence, and non-dependency of unused retained objects.
+
+
+## 2026-12-07 — Session 026: delivery-before-acknowledgement crash cut
+
+Clarified the meaning of PUBLISHED and tested the external sink boundary.
+
+- `OperationLedger.publish` is documented as a durable acknowledgement that the caller's sink has accepted the committed result. It is not the sink operation itself.
+- The stable `operation_id` is the sink idempotency key. `pending_publications()` returns COMMITTED work until the caller journals that acknowledgement. Retrying may invoke the sink more than once; safe at-most-once effects require sink-side deduplication.
+- Corrected the original recovery worker to write the local result sink before appending PUBLISHED.
+- Added a three-process crash test: the first process commits; the second process writes to a deterministic file sink and is hard-killed before the acknowledgement; the third process retries the same operation ID, confirms the exact same bytes already exist, then journals PUBLISHED; a fourth process verifies the published ledger and sink agree.
+- The test records two sink attempts but exactly one stable result object and one backend execution. This is an idempotent sink demonstration, not a claim that arbitrary HTTP calls or other non-idempotent external effects are exactly once.

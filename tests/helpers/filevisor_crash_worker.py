@@ -66,6 +66,139 @@ def durable_json(path: Path, value):
     durable_text(path, json.dumps(value, sort_keys=True, separators=(",", ":")))
 
 
+
+def durable_bytes(path: Path, value: bytes):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    with temporary.open("wb") as stream:
+        stream.write(value)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temporary, path)
+    try:
+        descriptor = os.open(str(path.parent), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+    except OSError:
+        pass
+
+
+def deliver_to_idempotent_file_sink(operation_id: str, result: bytes):
+    """Use operation_id as the stable sink key; same bytes are a safe retry."""
+    target = ROOT / "deliveries" / f"{operation_id}.result"
+    attempts_path = ROOT / "delivery.attempts"
+    attempts = int(attempts_path.read_text(encoding="utf-8")) if attempts_path.exists() else 0
+    durable_text(attempts_path, str(attempts + 1))
+    if target.exists():
+        if target.read_bytes() != result:
+            raise RuntimeError("idempotency key was reused with different sink bytes")
+    else:
+        durable_bytes(target, result)
+    return target
+
+
+def prepare_delivery():
+    """Commit a result and checkpoint it before any sink delivery."""
+    artifacts = ArtifactStore(ARTIFACTS)
+    writer = JournalWriter(DATA, INDEX)
+    ledger = OperationLedger(writer, artifacts)
+    operation = ledger.prepare(
+        "crash-test-delivery",
+        "delivery-request-42",
+        {"kind": "pure-test-operation", "input": 42},
+        logical_time=1,
+    )
+    durable_text(ROOT / "delivery.backend.calls", "1")
+    ledger.commit(operation.operation_id, b"answer=42", logical_time=2)
+    checkpoint = writer.checkpoint()
+    durable_json(ROOT / "delivery-committed.json", {
+        "operation_id": operation.operation_id,
+        "checkpoint": checkpoint.to_dict(),
+    })
+    durable_text(ROOT / "delivery.prepared.marker", operation.operation_id)
+    while True:
+        time.sleep(1)
+
+
+def deliver_then_wait():
+    """Deliver the committed result, then die before journaling PUBLISHED."""
+    metadata = json.loads((ROOT / "delivery-committed.json").read_text(encoding="utf-8"))
+    artifacts = ArtifactStore(ARTIFACTS)
+    writer = JournalWriter.resume(DATA, INDEX, metadata["checkpoint"])
+    try:
+        with JournalReader(DATA, INDEX) as reader:
+            ledger = OperationLedger.recover(reader, writer, artifacts)
+        operation_id = metadata["operation_id"]
+        state = ledger.get_state(operation_id)
+        if state is None or state.status != "committed":
+            raise RuntimeError("delivery retry cut did not recover COMMITTED state")
+        result = ledger.read_committed_result(operation_id)
+        target = deliver_to_idempotent_file_sink(operation_id, result)
+        durable_text(ROOT / "delivery.sink.marker", str(target))
+        while True:
+            time.sleep(1)
+    finally:
+        writer.close()
+
+
+def acknowledge_delivery():
+    """Retry the same stable sink write, then journal the delivery acknowledgement."""
+    metadata = json.loads((ROOT / "delivery-committed.json").read_text(encoding="utf-8"))
+    artifacts = ArtifactStore(ARTIFACTS)
+    writer = JournalWriter.resume(DATA, INDEX, metadata["checkpoint"])
+    try:
+        with JournalReader(DATA, INDEX) as reader:
+            ledger = OperationLedger.recover(reader, writer, artifacts)
+        operation_id = metadata["operation_id"]
+        state = ledger.get_state(operation_id)
+        if state is None or state.status != "committed":
+            raise RuntimeError("retry must remain pending until PUBLISHED is journaled")
+        result = ledger.read_committed_result(operation_id)
+        target = deliver_to_idempotent_file_sink(operation_id, result)
+        if target.read_bytes() != result:
+            raise RuntimeError("sink did not retain the committed result")
+        published = ledger.publish(operation_id, logical_time=3)
+        if published.status != "published":
+            raise RuntimeError("delivery acknowledgement was not recorded")
+        checkpoint = writer.checkpoint()
+        durable_json(ROOT / "delivery-published.json", {
+            "operation_id": operation_id,
+            "checkpoint": checkpoint.to_dict(),
+        })
+        durable_text(ROOT / "delivery.ack.marker", operation_id)
+    finally:
+        writer.close()
+
+
+def inspect_delivery():
+    """A new process proves PUBLISHED and the idempotent sink agree."""
+    metadata = json.loads((ROOT / "delivery-published.json").read_text(encoding="utf-8"))
+    artifacts = ArtifactStore(ARTIFACTS)
+    writer = JournalWriter.resume(DATA, INDEX, metadata["checkpoint"])
+    try:
+        with JournalReader(DATA, INDEX) as reader:
+            ledger = OperationLedger.recover(reader, writer, artifacts)
+        operation_id = metadata["operation_id"]
+        state = ledger.get_state(operation_id)
+        if state is None or state.status != "published":
+            raise RuntimeError("PUBLISHED delivery state did not survive process restart")
+        result = ledger.read_committed_result(operation_id)
+        target = ROOT / "deliveries" / f"{operation_id}.result"
+        if not target.is_file() or target.read_bytes() != result:
+            raise RuntimeError("sink result differs from committed operation artifact")
+        if (ROOT / "delivery.backend.calls").read_text(encoding="utf-8") != "1":
+            raise RuntimeError("delivery retry re-entered the operation backend")
+        if (ROOT / "delivery.attempts").read_text(encoding="utf-8") != "2":
+            raise RuntimeError("expected one original and one retry delivery attempt")
+        if len(list((ROOT / "deliveries").glob("*.result"))) != 1:
+            raise RuntimeError("idempotent sink created duplicate result objects")
+        durable_text(ROOT / "delivery.inspected", operation_id)
+    finally:
+        writer.close()
+
+
 def prepare_only():
     """Persist PREPARED and its exact journal cut, then wait to be hard-killed."""
     artifacts = ArtifactStore(ARTIFACTS)
@@ -277,8 +410,8 @@ def restore():
         result = ledger.read_committed_result(operation_id)
         if result != b"answer=42":
             raise RuntimeError("committed result mismatch")
-        ledger.publish(operation_id, logical_time=10)
         durable_text(ROOT / "restored.result", result.decode("ascii"))
+        ledger.publish(operation_id, logical_time=10)
     finally:
         writer.close()
 
@@ -286,7 +419,7 @@ def restore():
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         raise SystemExit(
-            "usage: worker.py prepare|restore|prepare-only|retry-prepared|inspect-published|prepare-observed|resume-observed ROOT"
+            "usage: worker.py prepare|restore|prepare-only|retry-prepared|inspect-published|prepare-observed|resume-observed|prepare-delivery|deliver-then-wait|acknowledge-delivery|inspect-delivery ROOT"
         )
     modes = {
         "prepare": prepare,
@@ -296,6 +429,10 @@ if __name__ == "__main__":
         "inspect-published": inspect_published,
         "prepare-observed": prepare_observed,
         "resume-observed": resume_observed,
+        "prepare-delivery": prepare_delivery,
+        "deliver-then-wait": deliver_then_wait,
+        "acknowledge-delivery": acknowledge_delivery,
+        "inspect-delivery": inspect_delivery,
     }
     try:
         modes[sys.argv[1]]()

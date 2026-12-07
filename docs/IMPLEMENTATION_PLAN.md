@@ -42,9 +42,9 @@ Typed describe, read, stream, query, navigate, retain, checkpoint, resume, and e
 
 ### R6 — Crash/recovery fault matrix (first process-boundary cuts implemented)
 
-The subprocess suite covers a hard kill immediately after durable PREPARED; after a retained observation is journaled while the operation is still PREPARED; and after durable COMMITTED but before publication acknowledgement. The observation cut recovers the receipt and artifact in a fresh interpreter, matches them against a fixture pin representing fresh source revalidation, and completes the same operation without fetching the range again. A third process verifies PUBLISHED without backend re-entry. COMMITTED recovery reads and republishes the committed artifact without executing the operation again. Journal unit tests separately cover torn suffix truncation.
+The subprocess suite covers a hard kill immediately after durable PREPARED; after a retained observation is journaled while the operation is still PREPARED; after COMMITTED but before delivery; and after the idempotent sink accepts a result but before the PUBLISHED acknowledgement is journaled. The sink-retry cut proves that a stable operation ID lets a fresh process retry the same delivery without creating a second result object, then record PUBLISHED. The observation cut recovers receipt and artifact, matches them against a fixture pin representing fresh source revalidation, and completes the same operation without fetching the range again. Third processes verify PUBLISHED without backend re-entry. Journal unit tests separately cover torn suffix truncation.
 
-Remaining cuts: artifact publication before the journal reference; process death between operation-published append and external acknowledgement; repeated hard kills during restore/republication; a real remote validator change during the observation-recovery scenario.
+Remaining cuts: artifact publication before the journal reference; a crash after the PUBLISHED event but before an upstream caller observes its acknowledgement; non-idempotent external sinks; repeated hard kills during restore/republication; a real remote validator change during the observation-recovery scenario.
 
 ### R7 — Consumer adapters and proof
 

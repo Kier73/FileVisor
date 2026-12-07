@@ -166,5 +166,82 @@ class FileVisorProcessRecoveryTests(unittest.TestCase):
 
 
 
+    def test_hard_kill_after_sink_delivery_retries_idempotently_before_ack(self):
+        root = Path(__file__).resolve().parents[1]
+        worker = root / "tests" / "helpers" / "filevisor_crash_worker.py"
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            env = os.environ.copy()
+            env["PYTHONPATH"] = str(root / "src") + os.pathsep + env.get("PYTHONPATH", "")
+            first = subprocess.Popen(
+                [sys.executable, str(worker), "prepare-delivery", str(state)],
+                cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            first_marker = state / "delivery.prepared.marker"
+            deadline = time.monotonic() + 20
+            second = None
+            try:
+                while time.monotonic() < deadline and not first_marker.exists():
+                    if first.poll() is not None:
+                        stdout, stderr = first.communicate(timeout=2)
+                        self.fail(f"delivery prepare worker exited early: {stdout}\\n{stderr}")
+                    time.sleep(0.05)
+                self.assertTrue(first_marker.exists(), "committed delivery cut was not persisted")
+                operation_id = first_marker.read_text(encoding="utf-8")
+                self.assertEqual((state / "delivery.backend.calls").read_text(encoding="utf-8"), "1")
+                first.kill()
+                first.wait(timeout=5)
+                first.communicate(timeout=5)
+                self.assertNotEqual(first.returncode, 0)
+
+                second = subprocess.Popen(
+                    [sys.executable, str(worker), "deliver-then-wait", str(state)],
+                    cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                )
+                sink_marker = state / "delivery.sink.marker"
+                deadline = time.monotonic() + 20
+                while time.monotonic() < deadline and not sink_marker.exists():
+                    if second.poll() is not None:
+                        stdout, stderr = second.communicate(timeout=2)
+                        self.fail(f"first delivery worker exited early: {stdout}\\n{stderr}")
+                    time.sleep(0.05)
+                self.assertTrue(sink_marker.exists(), "external sink did not durably accept the result")
+                sink_path = state / "deliveries" / f"{operation_id}.result"
+                self.assertEqual(sink_path.read_bytes(), b"answer=42")
+                self.assertEqual((state / "delivery.attempts").read_text(encoding="utf-8"), "1")
+                second.kill()
+                second.wait(timeout=5)
+                second.communicate(timeout=5)
+                self.assertNotEqual(second.returncode, 0)
+
+                acknowledged = subprocess.run(
+                    [sys.executable, str(worker), "acknowledge-delivery", str(state)],
+                    cwd=root, env=env, capture_output=True, text=True, timeout=20,
+                )
+                self.assertEqual(
+                    acknowledged.returncode, 0, acknowledged.stdout + "\\n" + acknowledged.stderr
+                )
+                self.assertEqual((state / "delivery.ack.marker").read_text(encoding="utf-8"), operation_id)
+                self.assertEqual((state / "delivery.attempts").read_text(encoding="utf-8"), "2")
+                self.assertEqual(sink_path.read_bytes(), b"answer=42")
+
+                inspected = subprocess.run(
+                    [sys.executable, str(worker), "inspect-delivery", str(state)],
+                    cwd=root, env=env, capture_output=True, text=True, timeout=20,
+                )
+                self.assertEqual(inspected.returncode, 0, inspected.stdout + "\\n" + inspected.stderr)
+                self.assertEqual((state / "delivery.inspected").read_text(encoding="utf-8"), operation_id)
+                self.assertEqual((state / "delivery.backend.calls").read_text(encoding="utf-8"), "1")
+                self.assertEqual(len(list((state / "deliveries").glob("*.result"))), 1)
+            finally:
+                if first.poll() is None:
+                    first.kill()
+                    first.wait(timeout=5)
+                if second is not None and second.poll() is None:
+                    second.kill()
+                    second.wait(timeout=5)
+
+
+
 if __name__ == "__main__":
     unittest.main()
