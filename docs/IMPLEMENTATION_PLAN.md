@@ -48,9 +48,11 @@ Kill runtime/interpreter at every operation boundary and restart in a fresh proc
 
 The DuckDB adapter now records operation-linked range observations and can reuse retained, revision-matching windows after a fresh filesystem/source discovery. End-to-end reuse is covered by an integration test. Remaining proof: exercise changed revisions, weak-pin opt-in, missing/corrupt retained objects, and crashes at each observation/operation cut in a fresh process.
 
-### R8 — Multi-host lineage
+### R8 — Recovery lineage and current-head authority (local reference slice implemented)
 
-Reuse E-CPU session lineage/CAS/quorum recovery substrate where appropriate. Prove local durable recovery and effect semantics before distributed recovery.
+FileVisor now has a digest-bound RecoveryLineageHead, a compare-and-swap authority contract, and a SQLite reference authority using serialized write transactions and synchronous FULL commits. RecoveryLineage seals each verified envelope as the next generation and admits restore only when the supplied envelope is the exact current head. Exact retries are idempotent; stale valid checkpoints and competing same-predecessor writes are refused. The head includes the envelope's journal sequence, which must strictly advance between generations, preventing an old unsealed envelope from being promoted later.
+
+The SQLite authority proves local monotonic advancement and concurrent-writer fencing only while its database remains intact and outside the checkpoint rollback scope. It is not a quorum, remote identity protocol, or defense against rolling back/replacing the authority database itself. Production multi-host anti-rollback requires independently protected authority journals and a fixed-membership quorum; E-CPU's RECOVERY_LINEAGE design is the reference model, not a FileVisor runtime dependency.
 
 **Phase 10 gate:** Parquet crash/restart yields the same semantic result and receipt lineage, avoids duplicate committed execution, respects explicit retention, and accounts for revalidation/refetch.
 
@@ -61,3 +63,11 @@ Reuse E-CPU session lineage/CAS/quorum recovery substrate where appropriate. Pro
 - Verify that the journal prefix and independently reconstructed operation projection match the envelope before exposing restored state.
 - Add an open-vocabulary obstruction vocabulary with observed/inferred/hypothesized confidence and lineage. Findings remain diagnostic; existing checkpoint, source-pin, artifact, and operation validators alone authorize recovery.
 - Exercise journal-frontier drift, envelope tampering, source/backend obstructions, and process-boundary recovery. The next stronger proof is a genuine subprocess kill after a durable FileVisor commit but before publication.
+
+
+## Phase 12 — Observation lineage and authority hardening
+
+- Bind observation receipt/use projections into the composed recovery cut so a resumed interpreter can identify which retained evidence it actually consumed.
+- Add crash cuts around observation receipt persistence, artifact publication, operation commit, and result publication; test missing/torn/corrupt artifacts separately from source revision changes.
+- Implement or integrate a separately deployed fixed-membership authority for quorum-backed current-head reads and compare-and-advance. Local SQLite is a development/reference implementation only.
+- Qualify SQLite/authority crash durability and storage rollback assumptions on supported filesystems before making stronger durability claims.

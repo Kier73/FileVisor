@@ -91,3 +91,16 @@ Closed the first evidence-continuity gap between the DuckDB random-access adapte
 - Missing/unretained windows are treated as cache misses and refetched. Corrupt artifacts or contradictory overlapping observations fail closed.
 
 The first end-to-end regression runs the same Parquet query through a fresh filesystem and operation ledger after journal resume. It asserts equal semantic output, non-empty reuse lineage, and zero range requests from the resumed source fixture once its revision has been discovered. The test does not claim distributed cache coherence, power-loss durability, or reuse without fresh revision discovery.
+
+
+## 2026-12-07 — Session 021: monotonic recovery-head authority
+
+Added a separate authority plane for checkpoint freshness, following the recovery-lineage pattern examined in E-CPU without importing its runtime.
+
+- RecoveryLineageHead binds machine identity, incarnation, owner term, membership digest, monotonic generation, journal sequence, exact predecessor root, and RecoveryEnvelope digest.
+- RecoveryLineage seals only verified envelopes and advances by one generation. Exact retry returns the already sealed head; the previous envelope is refused once a later generation is authoritative. The journal sequence must strictly advance, so an older unsealed envelope cannot be promoted merely by presenting it after a newer seal.
+- RecoveryLineageAuthority is a minimal read-head/compare-and-swap seam. SQLiteRecoveryLineageAuthority implements it with a transactional writer lock, synchronous FULL commits, fixed identity metadata, append-only head history, and digest validation.
+- Concurrent writers from one predecessor cannot both advance the same local authority. A changed identity or owner term cannot silently reuse the database. A tampered stored history is refused.
+- The local authority database is deliberately separate from the checkpoint and journal data planes.
+
+Proof boundary: this establishes local CAS monotonicity while the authority database itself remains available and has not been rolled back. It does not establish quorum agreement, authenticated remote member identity, independent physical fault domains, power-loss guarantees on every filesystem, or resistance to restoring the authority database together with the checkpoint. E-CPU's fixed-membership strict-majority RECOVERY_LINEAGE protocol remains the appropriate reference for a future separately deployed authority service.

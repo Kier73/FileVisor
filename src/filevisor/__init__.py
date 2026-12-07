@@ -18,6 +18,10 @@ from .operations import (
     OperationLedger, operation_identity,
 )
 from .recovery import (RecoveryEnvelopeError, RecoveryObstruction, RecoveryEnvelope, classify_recovery_obstruction)
+from .lineage import (
+    RecoveryLineageError, RecoveryLineageConflict, RecoveryLineageHead,
+    RecoveryLineageAuthority, SQLiteRecoveryLineageAuthority, RecoveryLineage,
+)
 from .server import LocalPDFRangeServer
 
 __all__ = [
@@ -31,4 +35,6 @@ __all__ = [
     "SessionCheckpointError","SessionCheckpoint","SessionCheckpointStore","OperationLedgerError",
     "OperationResultUnavailable","OperationState","OperationLedger","operation_identity",
     "RecoveryEnvelopeError","RecoveryObstruction","RecoveryEnvelope","classify_recovery_obstruction",
+    "RecoveryLineageError","RecoveryLineageConflict","RecoveryLineageHead",
+    "RecoveryLineageAuthority","SQLiteRecoveryLineageAuthority","RecoveryLineage",
 ]
