@@ -6,6 +6,7 @@ from pathlib import Path
 from filevisor.artifacts import (
     ArtifactIntegrityError,
     ArtifactMissingError,
+    ArtifactStoreError,
     ArtifactNotRetained,
     ArtifactQuotaExceeded,
     ArtifactStore,
@@ -93,12 +94,12 @@ class ArtifactStoreTests(unittest.TestCase):
     def test_gc_requires_complete_catalogue_and_quiescence_before_sweep(self):
         live = self.store.put(b"live-root")
         orphan = self.store.put(b"orphan-object")
-        with self.assertRaises(Exception):
+        with self.assertRaises(ArtifactStoreError):
             self.store.collect_unreferenced(
                 [live], dry_run=False, catalog_complete=False,
                 caller_asserts_quiescent=True,
             )
-        with self.assertRaises(Exception):
+        with self.assertRaises(ArtifactStoreError):
             self.store.collect_unreferenced(
                 [live], dry_run=False, catalog_complete=True,
                 caller_asserts_quiescent=False,

@@ -9,7 +9,7 @@ from .journal import JournalCheckpoint, JournalError, JournalFrame, JournalReade
 from .observer import observe_range
 from .artifacts import (
     ArtifactStoreError, ArtifactMissingError, ArtifactIntegrityError,
-    ArtifactQuotaExceeded, ArtifactNotRetained, ArtifactRef, ArtifactStore,
+    ArtifactQuotaExceeded, ArtifactNotRetained, ArtifactRef, ArtifactGCReport, ArtifactStore,
     ObservationRecord, ObservationLedger, ObservationReuseError, iter_observation_records,
 )
 from .sessions import SessionCheckpointError, SessionCheckpoint, SessionCheckpointStore
@@ -30,7 +30,7 @@ __all__ = [
     "ResourceBudget","RevisionPin","SourceChangedError","SourceDescriptor","observe_range",
     "LocalPDFRangeServer","JournalCheckpoint","JournalError","JournalFrame","JournalReader",
     "JournalWriter","ArtifactStoreError","ArtifactMissingError","ArtifactIntegrityError",
-    "ArtifactQuotaExceeded","ArtifactNotRetained","ArtifactRef","ArtifactStore",
+    "ArtifactQuotaExceeded","ArtifactNotRetained","ArtifactRef","ArtifactGCReport","ArtifactStore",
     "ObservationRecord","ObservationLedger","ObservationReuseError","iter_observation_records",
     "SessionCheckpointError","SessionCheckpoint","SessionCheckpointStore","OperationLedgerError",
     "OperationResultUnavailable","OperationState","OperationLedger","operation_identity",
