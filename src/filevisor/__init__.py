@@ -22,11 +22,15 @@ from .lineage import (
     RecoveryLineageError, RecoveryLineageConflict, RecoveryLineageHead,
     RecoveryLineageAuthority, SQLiteRecoveryLineageAuthority, RecoveryLineage,
 )
+from .runtime import (
+    ExternalSpaceMount, FileVisorRuntime, LocalFileRangeSource,
+    RuntimeResumeReceipt, VirtualResourceHandle,
+)
 from .server import LocalPDFRangeServer
 
 __all__ = [
-    "FileVisorError","ObservationEvent","ObservationReceipt","PolicyError","ProtocolError",
-    "RangeNotSatisfiable","RangeNotSupported","RangeObservation","RemoteHTTPSource",
+    "FileVisorError","ObservationEvent","ObservationReceipt","PolicyError",
+    "ProtocolError","RangeNotSatisfiable","RangeNotSupported","RangeObservation","RemoteHTTPSource",
     "ResourceBudget","RevisionPin","SourceChangedError","SourceDescriptor","observe_range",
     "LocalPDFRangeServer","JournalCheckpoint","JournalError","JournalFrame","JournalReader",
     "JournalWriter","ArtifactStoreError","ArtifactMissingError","ArtifactIntegrityError",
@@ -37,4 +41,6 @@ __all__ = [
     "RecoveryEnvelopeError","RecoveryObstruction","RecoveryEnvelope","classify_recovery_obstruction",
     "RecoveryLineageError","RecoveryLineageConflict","RecoveryLineageHead",
     "RecoveryLineageAuthority","SQLiteRecoveryLineageAuthority","RecoveryLineage",
+    "ExternalSpaceMount","FileVisorRuntime","LocalFileRangeSource",
+    "RuntimeResumeReceipt","VirtualResourceHandle",
 ]

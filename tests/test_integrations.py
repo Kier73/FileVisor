@@ -100,7 +100,7 @@ class ECPUDataGroundBridgeTests(unittest.TestCase):
             from mailcpu.data_ground import DataGround, DataLens
             from filevisor.integrations.ecpu import build_data_ground
         except ModuleNotFoundError as exc:
-            if exc.name == "mailcpu":
+            if exc.name == "mailcpu" or (exc.name or "").startswith("mailcpu."):
                 self.skipTest("E-CPU source checkout not available")
             raise
         return ComputationalObjectStore, DataGround, DataLens, build_data_ground
