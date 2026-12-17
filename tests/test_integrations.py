@@ -492,5 +492,69 @@ class DuckDBFileVisorTests(unittest.TestCase):
         }, sort_keys=True))
 
 
+
+class AdaptiveByteObservationBridgeTests(unittest.TestCase):
+    def test_real_filevisor_runtime_drives_revision_pinned_adaptive_ranges(self):
+        try:
+            from experiments.adaptive_observation.filevisor_bridge import FileVisorAdaptiveSession
+            from experiments.pixel_multifield.adaptive_observation.tokenizer import AdaptiveTokenizer
+        except ModuleNotFoundError as exc:
+            if exc.name == "experiments" or (exc.name or "").startswith("experiments."):
+                self.skipTest("In-Formation-Space source checkout is optional")
+            raise
+
+        import tempfile
+        from pathlib import Path
+        from filevisor import FileVisorRuntime, ResourceBudget
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source_path = root / "remote-space.bin"
+            payload = bytes(range(256)) * 4
+            source_path.write_bytes(payload)
+            budget = ResourceBudget(
+                max_bytes=128,
+                max_total_bytes=512,
+                max_requests=16,
+                max_memory_bytes=128,
+            )
+
+            with FileVisorRuntime(root / "runtime") as runtime:
+                handle = runtime.mount(
+                    "space:adaptive-byte-bridge",
+                    source_path,
+                    budget=budget,
+                    freshness="current",
+                )
+                session = FileVisorAdaptiveSession(
+                    handle,
+                    ground_version="filevisor-byte-ground-v1",
+                    intention_id="inspect-byte-structure",
+                    intention_revision=1,
+                    source_revision=0,
+                    window_size=64,
+                )
+                first = session.acquire_round(budget_bytes=128)
+                second = session.acquire_round(budget_bytes=128)
+
+                self.assertEqual(first.plan.strategy, "stratified-initial")
+                self.assertEqual(second.plan.strategy, "residual-and-gap-refinement")
+                self.assertEqual(first.plan.planned_bytes, 128)
+                self.assertEqual(second.plan.planned_bytes, 128)
+                self.assertEqual(sum(x.source_bytes_delta or 0 for x in first.range_receipts), 128)
+                self.assertEqual(sum(x.source_bytes_delta or 0 for x in second.range_receipts), 128)
+                self.assertEqual(handle.source.bytes_transferred, 256)
+                self.assertEqual(first.session_receipt["observed_bytes"], 128)
+                self.assertEqual(second.session_receipt["observed_bytes"], 256)
+                self.assertEqual(len(second.pixel_units), 4)
+                self.assertTrue(all(unit.source_revision_id == handle.pin().revision_id
+                                    for unit in second.pixel_units))
+
+                tokenizer = AdaptiveTokenizer()
+                tokens = tokenizer.push_many(second.pixel_units) + tokenizer.flush()
+                self.assertEqual(sum(token.resolution_units for token in tokens), 4)
+                self.assertTrue(all(token.verify() for token in tokens))
+
+
 if __name__ == "__main__":
     unittest.main()
