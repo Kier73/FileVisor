@@ -1,0 +1,31 @@
+name: Structural constraint observation
+on:
+  push:
+    branches: [main, bsd-structural-transfer-20261220]
+    paths:
+      - 'src/filevisor/structural_constraints.py'
+      - 'tests/test_structural_constraints.py'
+      - 'requirements-structural-evidence.txt'
+      - '.github/workflows/structural-constraints.yml'
+  pull_request:
+    paths:
+      - 'src/filevisor/structural_constraints.py'
+      - 'tests/test_structural_constraints.py'
+      - 'requirements-structural-evidence.txt'
+      - '.github/workflows/structural-constraints.yml'
+  workflow_dispatch:
+
+jobs:
+  structural-constraints:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install optional structural evidence dependency
+        run: python -m pip install -r requirements-structural-evidence.txt
+      - name: Install FileVisor
+        run: python -m pip install -e .
+      - name: Test source-bound constraint composition
+        run: python -m unittest -v tests.test_structural_constraints
