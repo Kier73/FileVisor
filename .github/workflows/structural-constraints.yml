@@ -28,4 +28,4 @@ jobs:
       - name: Install FileVisor
         run: python -m pip install -e .
       - name: Test source-bound constraint composition
-        run: python -m unittest -v tests.test_structural_constraints
+        run: python -m unittest discover -s tests -p test_structural_constraints.py -v
