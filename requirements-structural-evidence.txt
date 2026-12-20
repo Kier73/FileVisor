@@ -1,0 +1,1 @@
+vl-structural-evidence @ git+https://github.com/Kier73/In-Formation-Space.git@a308dcc5e7d823a5479a7796e02f59095b267440#subdirectory=experiments/bsd-structural-transfer
