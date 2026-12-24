@@ -260,7 +260,6 @@ class LocalFileCASAddressSpace:
             record["status"] = "committed"
             record["new_revision"] = current.revision_id
             self._atomic_json(journal_path, record)
-            self.bytes_transferred += len(payload)
             return current.revision_id
 
     def _admit_request(self, byte_length: int) -> None:
@@ -283,6 +282,7 @@ class LocalFileCASAddressSpace:
                 os.fsync(stream.fileno())
             os.replace(temp_name, target)
             self._fsync_directory(target.parent)
+            self.bytes_transferred += len(payload)
         finally:
             try:
                 os.unlink(temp_name)
