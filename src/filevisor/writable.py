@@ -67,6 +67,7 @@ class LocalFileCASAddressSpace:
         if not isinstance(media_type, str) or not media_type.strip():
             raise ValueError("media_type must be non-empty")
         self.budget = budget or ResourceBudget()
+        self._journal_parts = Path(journal_directory).parts
         self.journal_root = self.root / journal_directory
         self.journal_root.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.journal_root.is_symlink():
@@ -83,7 +84,7 @@ class LocalFileCASAddressSpace:
         raw = Path(value)
         if raw.is_absolute() or not raw.parts or ".." in raw.parts:
             raise PolicyError("target path must be a safe relative path")
-        if raw.parts[0] == self.journal_root.name:
+        if raw.parts[:len(self._journal_parts)] == self._journal_parts:
             raise PolicyError("write journal directory is reserved")
         target = self.root / raw
         current = self.root
@@ -109,7 +110,7 @@ class LocalFileCASAddressSpace:
             relative = absolute.relative_to(self.root)
         except ValueError as exc:
             raise PolicyError("locator is outside writable root") from exc
-        if not relative.parts or relative.parts[0] == self.journal_root.name:
+        if not relative.parts or relative.parts[:len(self._journal_parts)] == self._journal_parts:
             raise PolicyError("locator targets a reserved path")
         current = self.root
         for part in relative.parts:
@@ -160,7 +161,7 @@ class LocalFileCASAddressSpace:
             media_type=self.media_type,
             etag=f'"sha256:{content_digest}"',
             last_modified=str(target.stat().st_mtime_ns),
-            range_advertised=True,
+            range_advertised=False,
             revision_id=revision_id,
             revision_strength="strong",
         )
