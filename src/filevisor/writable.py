@@ -69,6 +69,11 @@ class LocalFileCASAddressSpace:
         self.budget = budget or ResourceBudget()
         self._journal_parts = Path(journal_directory).parts
         self.journal_root = self.root / journal_directory
+        current = self.root
+        for part in self._journal_parts:
+            current = current / part
+            if current.is_symlink():
+                raise PolicyError("write journal path must not contain symlinks")
         self.journal_root.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.journal_root.is_symlink():
             raise PolicyError("write journal directory must not be a symlink")
@@ -78,6 +83,8 @@ class LocalFileCASAddressSpace:
         self.bytes_transferred = 0
         self._lock = threading.RLock()
         self._lock_path = self.journal_root / ".lock"
+        if self._lock_path.is_symlink():
+            raise PolicyError("write lock file must not be a symlink")
         self._lock_path.touch(mode=0o600, exist_ok=True)
 
     def _relative_path(self, value: str | Path) -> Path:
@@ -214,6 +221,8 @@ class LocalFileCASAddressSpace:
             target = self._path_from_locator(locator)
             current = self._descriptor_for(target)
 
+            if journal_path.is_symlink():
+                raise PolicyError("write journal entry must not be a symlink")
             if journal_path.exists():
                 try:
                     record = json.loads(journal_path.read_text(encoding="utf-8"))
