@@ -112,8 +112,8 @@ class LocalFileCASAddressSpace:
         if not isinstance(locator, str) or not locator:
             raise PolicyError("locator must be non-empty")
         parsed = urlsplit(locator)
-        if parsed.scheme != "file" or parsed.netloc not in ("", "localhost"):
-            raise PolicyError("only local file URLs are writable")
+        if parsed.scheme != "file" or parsed.netloc not in ("", "localhost") or parsed.query or parsed.fragment:
+            raise PolicyError("only plain local file URLs are writable")
         absolute = Path(unquote(parsed.path))
         try:
             relative = absolute.relative_to(self.root)
