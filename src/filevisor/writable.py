@@ -77,6 +77,7 @@ class LocalFileCASAddressSpace:
         self.journal_root.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.journal_root.is_symlink():
             raise PolicyError("write journal directory must not be a symlink")
+        os.chmod(self.journal_root, 0o700)
         self.media_type = media_type
         self.max_object_bytes = max_object_bytes
         self.request_count = 0
@@ -86,6 +87,7 @@ class LocalFileCASAddressSpace:
         if self._lock_path.is_symlink():
             raise PolicyError("write lock file must not be a symlink")
         self._lock_path.touch(mode=0o600, exist_ok=True)
+        os.chmod(self._lock_path, 0o600)
 
     def _relative_path(self, value: str | Path) -> Path:
         raw = Path(value)
