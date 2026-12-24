@@ -125,7 +125,7 @@ class LocalFileCASAddressSpace:
         return resolved
 
     def _locator(self, target: Path) -> str:
-        return f"file://{target.as_posix()}"
+        return target.as_uri()
 
     def _hash_file(self, target: Path) -> tuple[int, str]:
         if target.is_symlink() or not target.is_file():
