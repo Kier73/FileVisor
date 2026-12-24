@@ -210,7 +210,7 @@ class LocalFileCASAddressSpace:
         journal_path = self.journal_root / f"{idempotency_key}.json"
 
         with self._lock, self._file_lock():
-            self._admit_request(len(payload))
+            self._admit_request(0)
             target = self._path_from_locator(locator)
             current = self._descriptor_for(target)
 
@@ -247,6 +247,8 @@ class LocalFileCASAddressSpace:
             # A prepared record can mean either that the effect has not happened,
             # or that a crash occurred after atomic replacement but before commit.
             if current.revision_id == expected_revision:
+                if self.bytes_transferred + len(payload) > self.budget.max_total_bytes:
+                    raise PolicyError("local CAS cumulative byte budget exhausted")
                 self._atomic_replace(target, payload, idempotency_key)
                 self._after_target_replace(target, record)
                 current = self._descriptor_for(target)
