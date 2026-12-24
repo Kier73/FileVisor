@@ -43,5 +43,5 @@ __all__ = [
     "RecoveryLineageError","RecoveryLineageConflict","RecoveryLineageHead",
     "RecoveryLineageAuthority","SQLiteRecoveryLineageAuthority","RecoveryLineage",
     "ExternalSpaceMount","FileVisorRuntime","LocalFileRangeSource",
-    "RuntimeResumeReceipt","VirtualResourceHandle",
+    "RuntimeResumeReceipt","VirtualResourceHandle", "LocalFileCASAddressSpace", "WriteConflictError", "WriteReplayError",
 ]
