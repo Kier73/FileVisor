@@ -69,6 +69,7 @@ class LocalFileCASAddressSpace:
             raise ValueError("media_type must be non-empty")
         self.budget = budget or ResourceBudget()
         self._journal_parts = Path(journal_directory).parts
+        self._journal_parts_norm = tuple(os.path.normcase(p) for p in self._journal_parts)
         self.journal_root = self.root / journal_directory
         current = self.root
         for part in self._journal_parts:
@@ -90,11 +91,17 @@ class LocalFileCASAddressSpace:
         self._lock_path.touch(mode=0o600, exist_ok=True)
         os.chmod(self._lock_path, 0o600)
 
+    def _is_reserved_parts(self, parts: tuple[str, ...]) -> bool:
+        if not parts:
+            return True
+        norm = tuple(os.path.normcase(p) for p in parts[:len(self._journal_parts_norm)])
+        return norm == self._journal_parts_norm
+
     def _relative_path(self, value: str | Path) -> Path:
         raw = Path(value)
         if raw.is_absolute() or not raw.parts or ".." in raw.parts:
             raise PolicyError("target path must be a safe relative path")
-        if raw.parts[:len(self._journal_parts)] == self._journal_parts:
+        if self._is_reserved_parts(raw.parts):
             raise PolicyError("write journal directory is reserved")
         target = self.root / raw
         current = self.root
@@ -104,9 +111,11 @@ class LocalFileCASAddressSpace:
                 raise PolicyError("symlink targets are not writable")
         resolved = target.resolve(strict=False)
         try:
-            resolved.relative_to(self.root)
+            resolved_rel = resolved.relative_to(self.root)
         except ValueError as exc:
             raise PolicyError("target path escapes writable root") from exc
+        if self._is_reserved_parts(resolved_rel.parts):
+            raise PolicyError("write journal directory is reserved")
         return resolved
 
     def _path_from_locator(self, locator: str) -> Path:
@@ -116,11 +125,13 @@ class LocalFileCASAddressSpace:
         if parsed.scheme != "file" or parsed.netloc not in ("", "localhost") or parsed.query or parsed.fragment:
             raise PolicyError("only plain local file URLs are writable")
         absolute = Path(url2pathname(parsed.path))
+        if ".." in absolute.parts:
+            raise PolicyError("locator must not contain parent traversal")
         try:
             relative = absolute.relative_to(self.root)
         except ValueError as exc:
             raise PolicyError("locator is outside writable root") from exc
-        if not relative.parts or relative.parts[:len(self._journal_parts)] == self._journal_parts:
+        if self._is_reserved_parts(relative.parts):
             raise PolicyError("locator targets a reserved path")
         current = self.root
         for part in relative.parts:
@@ -129,9 +140,11 @@ class LocalFileCASAddressSpace:
                 raise PolicyError("symlink targets are not writable")
         resolved = absolute.resolve(strict=False)
         try:
-            resolved.relative_to(self.root)
+            resolved_rel = resolved.relative_to(self.root)
         except ValueError as exc:
             raise PolicyError("locator escapes writable root") from exc
+        if self._is_reserved_parts(resolved_rel.parts):
+            raise PolicyError("locator targets a reserved path")
         return resolved
 
     def _locator(self, target: Path) -> str:

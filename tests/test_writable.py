@@ -164,6 +164,28 @@ class LocalFileCASAddressSpaceTests(unittest.TestCase):
         finally:
             outside.unlink(missing_ok=True)
 
+    def test_locator_parent_traversal_cannot_bypass_reserved_journal(self):
+        before = self.store.describe("state.json")
+        op_id = "2" * 64
+        self.store.write(
+            before.locator, b'{"counter":9}',
+            expected_revision=before.revision_id,
+            idempotency_key=op_id,
+        )
+        journal_bypass = before.locator.replace(
+            "/state.json", f"/sub/../.filevisor-write-ops/{op_id}.json",
+        )
+        with self.assertRaises(PolicyError):
+            self.store.read(journal_bypass)
+        direct_journal = before.locator.replace(
+            "/state.json", f"/.filevisor-write-ops/{op_id}.json",
+        )
+        with self.assertRaises(PolicyError):
+            self.store.read(direct_journal)
+        dotdot_regular = before.locator.replace("/state.json", "/sub/../state.json")
+        with self.assertRaises(PolicyError):
+            self.store.read(dotdot_regular)
+
     def test_payload_budget_is_enforced(self):
         small = LocalFileCASAddressSpace(
             self.root,
