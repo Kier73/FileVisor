@@ -7,23 +7,27 @@ read adapters.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import tempfile
 import threading
+from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
 from .contracts import (
-    PolicyError, ResourceBudget, SourceChangedError, SourceDescriptor,
-    canonical_json, digest, source_identity,
+    PolicyError,
+    ResourceBudget,
+    SourceChangedError,
+    SourceDescriptor,
+    canonical_json,
+    digest,
+    source_identity,
 )
-
 
 _HEX = re.compile(r"[0-9a-f]{64}")
 _SCHEMA = "filevisor.local-cas-write.v1"
