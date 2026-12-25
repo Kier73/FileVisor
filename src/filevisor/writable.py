@@ -16,7 +16,8 @@ import re
 import tempfile
 import threading
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 from .contracts import (
     PolicyError, ResourceBudget, SourceChangedError, SourceDescriptor,
@@ -114,7 +115,7 @@ class LocalFileCASAddressSpace:
         parsed = urlsplit(locator)
         if parsed.scheme != "file" or parsed.netloc not in ("", "localhost") or parsed.query or parsed.fragment:
             raise PolicyError("only plain local file URLs are writable")
-        absolute = Path(unquote(parsed.path))
+        absolute = Path(url2pathname(parsed.path))
         try:
             relative = absolute.relative_to(self.root)
         except ValueError as exc:
