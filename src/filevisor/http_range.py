@@ -17,12 +17,27 @@ import uuid
 from urllib.parse import urlsplit
 
 from .contracts import (
-    FileVisorError, PolicyError, ProtocolError, RangeNotSatisfiable,
+    PolicyError, ProtocolError, RangeNotSatisfiable,
     RangeNotSupported, ResourceBudget, RevisionPin, SourceChangedError,
     TransportError,
     SourceDescriptor, RangeObservation, digest, safe_source_locator,
     source_identity,
 )
+
+
+HTTP_MAX_ATTEMPTS = 3
+HTTP_RETRYABLE_STATUSES = frozenset({408, 425, 429, 500, 502, 503, 504})
+HTTP_RETRY_BASE_SECONDS = 0.1
+HTTP_RETRY_MAX_SECONDS = 2.0
+
+
+def _retry_delay(attempt: int, headers: dict[str, str] | None = None) -> float:
+    delay = min(HTTP_RETRY_MAX_SECONDS,
+                HTTP_RETRY_BASE_SECONDS * (2 ** max(0, attempt - 1)))
+    retry_after = headers.get("retry-after") if headers else None
+    if isinstance(retry_after, str) and retry_after.isdecimal():
+        delay = max(delay, min(HTTP_RETRY_MAX_SECONDS, float(retry_after)))
+    return min(HTTP_RETRY_MAX_SECONDS, delay)
 
 
 @dataclass(frozen=True)
