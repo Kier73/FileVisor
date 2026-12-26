@@ -110,7 +110,7 @@ class HTTPRangeTests(unittest.TestCase):
         sleep.assert_called_once_with(HTTP_RETRY_BASE_SECONDS)
 
     def test_permanent_http_error_is_not_retried(self):
-        client = source(HTTPResponse(404, {}, b"missing"), pre_describe=False)
+        client = source(HTTPResponse(404, {}, b"no"), pre_describe=False)
         with self.assertRaises(ProtocolError):
             client.read_range(2, 4)
         self.assertEqual(client.request_count, 1)
