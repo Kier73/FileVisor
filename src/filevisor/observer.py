@@ -40,6 +40,7 @@ def observe_range(source, start: int, length: int) -> Iterator[ObservationEvent]
             "bytes_read": observation.bytes_transferred,
             "bytes_transferred": source.bytes_transferred,
             "requests": source.request_count,
+            "retries": source.retry_count,
             "memory_peak_estimate": len(observation.data),
         },
     )
