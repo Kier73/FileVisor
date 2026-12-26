@@ -3,7 +3,7 @@ import unittest
 
 from filevisor.contracts import (
     ObservationReceipt, PolicyError, ProtocolError, RangeNotSatisfiable,
-    RangeNotSupported, ResourceBudget, SourceChangedError,
+    RangeNotSupported, ResourceBudget, SourceChangedError, TransportError,
 )
 from filevisor.http_range import HTTPResponse, RemoteHTTPSource
 from filevisor.observer import observe_range
@@ -90,6 +90,88 @@ class ContractTests(unittest.TestCase):
 
 
 class HTTPRangeTests(unittest.TestCase):
+
+
+    def test_transient_http_status_retries_and_is_recorded_in_receipt(self):
+        from unittest.mock import patch
+        client = source(
+            HTTPResponse(503, {"retry-after": "0"}, b"busy"),
+            partial(),
+            pre_describe=False,
+        )
+        with patch("filevisor.http_range.time.sleep") as sleep:
+            events = list(observe_range(client, 2, 4))
+        self.assertEqual(events[2].data, b"cdef")
+        self.assertEqual(client.request_count, 2)
+        self.assertEqual(client.retry_count, 1)
+        self.assertEqual(client.bytes_transferred, 8)
+        self.assertEqual(events[3].payload["resources"]["requests"], 2)
+        self.assertEqual(events[3].payload["resources"]["retries"], 1)
+        sleep.assert_called_once_with(HTTP_RETRY_BASE_SECONDS)
+
+    def test_permanent_http_error_is_not_retried(self):
+        client = source(HTTPResponse(404, {}, b"missing"), pre_describe=False)
+        with self.assertRaises(ProtocolError):
+            client.read_range(2, 4)
+        self.assertEqual(client.request_count, 1)
+        self.assertEqual(client.retry_count, 0)
+
+    def test_transient_http_error_stops_at_attempt_and_request_budgets(self):
+        from unittest.mock import patch
+        client = source(
+            HTTPResponse(503, {}, b"busy"),
+            HTTPResponse(503, {}, b"busy"),
+            HTTPResponse(503, {}, b"busy"),
+            pre_describe=False,
+        )
+        with patch("filevisor.http_range.time.sleep") as sleep:
+            with self.assertRaises(ProtocolError):
+                client.read_range(2, 4)
+        self.assertEqual(client.request_count, HTTP_MAX_ATTEMPTS)
+        self.assertEqual(client.retry_count, HTTP_MAX_ATTEMPTS - 1)
+        self.assertEqual(client.bytes_transferred, 12)
+        self.assertEqual(sleep.call_count, HTTP_MAX_ATTEMPTS - 1)
+
+    def test_transport_error_is_retried_without_weakening_policy_errors(self):
+        from unittest.mock import patch
+
+        class FlakyTransport:
+            def __init__(self):
+                self.calls = 0
+            def request(self, method, url, headers, timeout, max_body_bytes):
+                self.calls += 1
+                if self.calls == 1:
+                    raise TransportError("temporary socket reset")
+                return partial()
+
+        transport = FlakyTransport()
+        client = RemoteHTTPSource(
+            "https://example.org/data.bin",
+            allowed_hosts={"example.org"},
+            transport=transport,
+            resolver=PUBLIC_DNS,
+        )
+        with patch("filevisor.http_range.time.sleep"):
+            result = client.read_range(2, 4)
+        self.assertEqual(result.data, b"cdef")
+        self.assertEqual(client.request_count, 2)
+        self.assertEqual(client.retry_count, 1)
+
+    def test_request_budget_counts_physical_retry_attempts(self):
+        from unittest.mock import patch
+        client = source(
+            HTTPResponse(503, {}, b"busy"),
+            partial(),
+            budget=ResourceBudget(max_requests=1),
+            pre_describe=False,
+        )
+        with patch("filevisor.http_range.time.sleep") as sleep:
+            with self.assertRaises(ProtocolError):
+                client.read_range(2, 4)
+        self.assertEqual(client.request_count, 1)
+        self.assertEqual(client.retry_count, 0)
+        sleep.assert_not_called()
+
     def test_valid_range_is_bound_to_strong_etag(self):
         client = source(head(), partial())
         descriptor = client.describe()
