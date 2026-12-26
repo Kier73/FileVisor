@@ -5,7 +5,7 @@ from filevisor.contracts import (
     ObservationReceipt, PolicyError, ProtocolError, RangeNotSatisfiable,
     RangeNotSupported, ResourceBudget, SourceChangedError, TransportError,
 )
-from filevisor.http_range import HTTPResponse, RemoteHTTPSource
+from filevisor.http_range import HTTP_MAX_ATTEMPTS, HTTP_RETRY_BASE_SECONDS, HTTPResponse, RemoteHTTPSource
 from filevisor.observer import observe_range
 
 
