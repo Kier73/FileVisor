@@ -12,15 +12,32 @@ import ipaddress
 import re
 import socket
 import ssl
+import time
 import uuid
 from urllib.parse import urlsplit
 
 from .contracts import (
-    FileVisorError, PolicyError, ProtocolError, RangeNotSatisfiable,
+    PolicyError, ProtocolError, RangeNotSatisfiable,
     RangeNotSupported, ResourceBudget, RevisionPin, SourceChangedError,
+    TransportError,
     SourceDescriptor, RangeObservation, digest, safe_source_locator,
     source_identity,
 )
+
+
+HTTP_MAX_ATTEMPTS = 3
+HTTP_RETRYABLE_STATUSES = frozenset({408, 425, 429, 500, 502, 503, 504})
+HTTP_RETRY_BASE_SECONDS = 0.1
+HTTP_RETRY_MAX_SECONDS = 2.0
+
+
+def _retry_delay(attempt: int, headers: dict[str, str] | None = None) -> float:
+    delay = min(HTTP_RETRY_MAX_SECONDS,
+                HTTP_RETRY_BASE_SECONDS * (2 ** max(0, attempt - 1)))
+    retry_after = headers.get("retry-after") if headers else None
+    if isinstance(retry_after, str) and retry_after.isdecimal():
+        delay = max(delay, min(HTTP_RETRY_MAX_SECONDS, float(retry_after)))
+    return min(HTTP_RETRY_MAX_SECONDS, delay)
 
 
 @dataclass(frozen=True)
@@ -85,7 +102,7 @@ class UrllibTransport:
                 body,
             )
         except (OSError, http.client.HTTPException, ssl.SSLError, TimeoutError) as exc:
-            raise FileVisorError(f"HTTP transport failed: {type(exc).__name__}") from exc
+            raise TransportError(f"HTTP transport failed: {type(exc).__name__}") from exc
         finally:
             connection.close()
 
@@ -106,6 +123,7 @@ class RemoteHTTPSource:
         self._range_read_count = 0
         self._observed_size: int | None = None
         self.request_count = 0
+        self.retry_count = 0
         self.bytes_transferred = 0
         self._validate_target()
 
@@ -132,25 +150,43 @@ class RemoteHTTPSource:
                 raise PolicyError("Target resolves to a non-public IP address")
 
     def _request(self, method: str, headers: dict[str, str], max_body: int) -> HTTPResponse:
-        if self.request_count >= self.budget.max_requests:
-            raise PolicyError("Request budget exhausted")
-        self.request_count += 1
-        remaining = self.budget.max_total_bytes - self.bytes_transferred
-        if method != "HEAD" and remaining < 1:
-            raise PolicyError("Cumulative source-byte budget exhausted")
-        effective_limit = 0 if method == "HEAD" else min(max_body, remaining)
-        response = self.transport.request(
-            method, self.url, headers, self.budget.timeout_seconds, effective_limit,
-        )
-        self.bytes_transferred += len(response.body)
-        if 300 <= response.status < 400:
-            raise PolicyError("Redirect refused; authorize and resolve each hop explicitly")
-        if method == "GET" and "Range" in headers and response.status == 200:
-            raise RangeNotSupported("Server ignored Range and returned HTTP 200; full-object fallback is disabled")
-        if len(response.body) > effective_limit:
-            raise PolicyError("Response exceeded byte budget")
-        return response
+        retryable_method = method in {"GET", "HEAD"}
+        for attempt in range(1, HTTP_MAX_ATTEMPTS + 1):
+            if self.request_count >= self.budget.max_requests:
+                raise PolicyError("Request budget exhausted")
+            self.request_count += 1
+            remaining = self.budget.max_total_bytes - self.bytes_transferred
+            if method != "HEAD" and remaining < 1:
+                raise PolicyError("Cumulative source-byte budget exhausted")
+            effective_limit = 0 if method == "HEAD" else min(max_body, remaining)
+            try:
+                response = self.transport.request(
+                    method, self.url, headers, self.budget.timeout_seconds, effective_limit,
+                )
+            except TransportError:
+                if not retryable_method or attempt >= HTTP_MAX_ATTEMPTS:
+                    raise
+                if self.request_count >= self.budget.max_requests:
+                    raise
+                self.retry_count += 1
+                time.sleep(_retry_delay(attempt))
+                continue
 
+            self.bytes_transferred += len(response.body)
+            if 300 <= response.status < 400:
+                raise PolicyError("Redirect refused; authorize and resolve each hop explicitly")
+            if method == "GET" and "Range" in headers and response.status == 200:
+                raise RangeNotSupported("Server ignored Range and returned HTTP 200; full-object fallback is disabled")
+            if len(response.body) > effective_limit:
+                raise PolicyError("Response exceeded byte budget")
+            if (retryable_method and response.status in HTTP_RETRYABLE_STATUSES
+                    and attempt < HTTP_MAX_ATTEMPTS
+                    and self.request_count < self.budget.max_requests):
+                self.retry_count += 1
+                time.sleep(_retry_delay(attempt, response.headers))
+                continue
+            return response
+        raise ProtocolError("HTTP retry budget exhausted")
     @property
     def cached_descriptor(self) -> SourceDescriptor | None:
         return self._descriptor

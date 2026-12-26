@@ -13,6 +13,10 @@ class FileVisorError(Exception):
     """Base class for typed, user-presentable FileVisor failures."""
 
 
+class TransportError(FileVisorError):
+    """Retryable failure while establishing or using an admitted transport."""
+
+
 class PolicyError(FileVisorError):
     pass
 

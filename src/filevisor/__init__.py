@@ -1,6 +1,6 @@
 """FileVisor: bounded observation of remote information sources."""
 from .contracts import (
-    FileVisorError, ObservationEvent, ObservationReceipt, PolicyError,
+    FileVisorError, ObservationEvent, ObservationReceipt, PolicyError, TransportError,
     ProtocolError, RangeNotSatisfiable, RangeNotSupported, RangeObservation,
     ResourceBudget, RevisionPin, SourceChangedError, SourceDescriptor,
 )
@@ -30,7 +30,7 @@ from .runtime import (
 from .server import LocalPDFRangeServer
 
 __all__ = [
-    "FileVisorError","ObservationEvent","ObservationReceipt","PolicyError",
+    "FileVisorError","ObservationEvent","ObservationReceipt","PolicyError","TransportError",
     "ProtocolError","RangeNotSatisfiable","RangeNotSupported","RangeObservation","RemoteHTTPSource", "LocalFileCASAddressSpace", "WriteConflictError", "WriteReplayError",
     "ResourceBudget","RevisionPin","SourceChangedError","SourceDescriptor","observe_range",
     "LocalPDFRangeServer","JournalCheckpoint","JournalError","JournalFrame","JournalReader",
