@@ -4,7 +4,7 @@ from .contracts import (
     ProtocolError, RangeNotSatisfiable, RangeNotSupported, RangeObservation,
     ResourceBudget, RevisionPin, SourceChangedError, SourceDescriptor,
 )
-from .http_range import RemoteHTTPSource
+from .http_range import RemoteHTTPSource, ResolvedRemoteURL, resolve_public_https_redirects
 from .writable import LocalFileCASAddressSpace, WriteConflictError, WriteReplayError
 from .journal import JournalCheckpoint, JournalError, JournalFrame, JournalReader, JournalWriter
 from .observer import observe_range
@@ -31,7 +31,7 @@ from .server import LocalPDFRangeServer
 
 __all__ = [
     "FileVisorError","ObservationEvent","ObservationReceipt","PolicyError","TransportError",
-    "ProtocolError","RangeNotSatisfiable","RangeNotSupported","RangeObservation","RemoteHTTPSource", "LocalFileCASAddressSpace", "WriteConflictError", "WriteReplayError",
+    "ProtocolError","RangeNotSatisfiable","RangeNotSupported","RangeObservation","RemoteHTTPSource","ResolvedRemoteURL","resolve_public_https_redirects", "LocalFileCASAddressSpace", "WriteConflictError", "WriteReplayError",
     "ResourceBudget","RevisionPin","SourceChangedError","SourceDescriptor","observe_range",
     "LocalPDFRangeServer","JournalCheckpoint","JournalError","JournalFrame","JournalReader",
     "JournalWriter","ArtifactStoreError","ArtifactMissingError","ArtifactIntegrityError",
