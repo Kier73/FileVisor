@@ -6,7 +6,7 @@ not follow redirects. Explicit host admission is still required.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import http.client
 import ipaddress
 import re
@@ -14,7 +14,7 @@ import socket
 import ssl
 import time
 import uuid
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from .contracts import (
     PolicyError, ProtocolError, RangeNotSatisfiable,
@@ -347,3 +347,129 @@ class RemoteHTTPSource:
         self._range_read_count += 1
         self._observed_size = total
         return observation
+
+
+@dataclass(frozen=True)
+class ResolvedRemoteURL:
+    """A safely resolved object URL; the final signed URL is hidden from repr."""
+
+    requested_locator: str
+    final_locator: str
+    final_url: str = field(repr=False)
+    redirect_chain: tuple[tuple[int, str, str], ...]
+    status: int
+    content_length: int | None
+    etag: str | None
+
+
+def resolve_public_https_redirects(
+    url: str,
+    *,
+    allowed_hosts: set[str] | frozenset[str],
+    max_redirects: int = 4,
+    timeout_seconds: float = 10.0,
+    transport=None,
+    resolver=None,
+) -> ResolvedRemoteURL:
+    """Resolve a bounded HTTPS redirect chain without surrendering host policy.
+
+    Every hop must remain HTTPS on port 443, use an explicitly allowlisted host,
+    contain no credentials or fragment, and resolve only to public IP addresses.
+    The transport performs one HEAD request per hop and never follows redirects.
+    Signed query strings are retained only in final_url for the subsequent source
+    request; locators and redirect-chain evidence omit them.
+    """
+    if not isinstance(url, str) or not url:
+        raise PolicyError("A non-empty HTTPS object URL is required")
+    if type(max_redirects) is not int or not 0 <= max_redirects <= 8:
+        raise ValueError("max_redirects must be an integer in [0, 8]")
+    if (isinstance(timeout_seconds, bool)
+            or not isinstance(timeout_seconds, (int, float))
+            or not 0 < timeout_seconds <= 120):
+        raise ValueError("timeout_seconds must be in (0, 120]")
+    admitted_hosts = frozenset(str(host).lower() for host in allowed_hosts)
+    if not admitted_hosts:
+        raise PolicyError("At least one redirect host must be explicitly allowlisted")
+
+    resolver = resolver or socket.getaddrinfo
+    transport = transport or UrllibTransport(resolver=resolver)
+
+    def validate_target(candidate: str) -> str:
+        try:
+            parsed = urlsplit(candidate)
+            port = parsed.port
+        except ValueError as exc:
+            raise PolicyError("Redirect target has invalid URL authority") from exc
+        host = parsed.hostname
+        if (
+            parsed.scheme.lower() != "https" or not host
+            or parsed.username is not None or parsed.password is not None
+            or parsed.fragment or port not in (None, 443)
+            or host.lower() not in admitted_hosts
+        ):
+            raise PolicyError("Redirect target is not an allowlisted HTTPS host on port 443")
+        try:
+            answers = resolver(host, 443, type=socket.SOCK_STREAM)
+        except OSError as exc:
+            raise PolicyError("Redirect target host did not resolve") from exc
+        if not answers:
+            raise PolicyError("Redirect target host has no address")
+        for answer in answers:
+            address = ipaddress.ip_address(answer[4][0])
+            if not address.is_global:
+                raise PolicyError("Redirect target resolves to a non-public IP address")
+        return host.lower()
+
+    current = url
+    seen: set[str] = set()
+    chain: list[tuple[int, str, str]] = []
+    redirect_statuses = {301, 302, 303, 307, 308}
+    for hop in range(max_redirects + 1):
+        validate_target(current)
+        if current in seen:
+            raise ProtocolError("Redirect loop detected")
+        seen.add(current)
+        response = transport.request(
+            "HEAD",
+            current,
+            {
+                "User-Agent": "FileVisor/0.1",
+                "Accept": "*/*",
+                "Accept-Encoding": "identity",
+            },
+            timeout_seconds,
+            0,
+        )
+        if response.status in redirect_statuses:
+            location = response.headers.get("location")
+            if not location:
+                raise ProtocolError("Redirect response omitted Location")
+            target = urljoin(current, location)
+            # Validate the next hop before recording or issuing a request to it.
+            validate_target(target)
+            if hop >= max_redirects:
+                raise ProtocolError("Redirect limit exceeded")
+            chain.append((
+                int(response.status),
+                safe_source_locator(current),
+                safe_source_locator(target),
+            ))
+            current = target
+            continue
+        if response.status != 200:
+            raise ProtocolError(f"Object URL resolution returned HTTP {response.status}")
+        if response.headers.get("content-encoding", "identity").lower() != "identity":
+            raise ProtocolError("Resolved object uses a non-identity content encoding")
+        raw_size = response.headers.get("content-length")
+        if raw_size is not None and not re.fullmatch(r"\d+", raw_size):
+            raise ProtocolError("Resolved object has invalid Content-Length metadata")
+        return ResolvedRemoteURL(
+            requested_locator=safe_source_locator(url),
+            final_locator=safe_source_locator(current),
+            final_url=current,
+            redirect_chain=tuple(chain),
+            status=int(response.status),
+            content_length=int(raw_size) if raw_size is not None else None,
+            etag=response.headers.get("etag"),
+        )
+    raise ProtocolError("Redirect resolution exhausted its bounded hop budget")
