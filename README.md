@@ -32,3 +32,35 @@ objects, and is not a remote HTTP writer. Its lock coordinates cooperating
 FileVisor writers; the configured root must be controlled so unrelated
 processes cannot bypass the CAS protocol. It is a reference local adapter,
 not a substitute for a production authorization service.
+
+
+## Allowlisted HTTPS redirect resolution
+
+Some model hosts expose an immutable repository URL that redirects to a
+content-addressed object host. FileVisor can resolve that chain explicitly
+without enabling automatic redirects in its range transport:
+
+```python
+from filevisor import RemoteHTTPSource, ResourceBudget, resolve_public_https_redirects
+
+allowed_hosts = {"huggingface.co", "cdn-lfs.huggingface.co"}
+resolved = resolve_public_https_redirects(
+    IMMUTABLE_MODEL_OBJECT_URL,
+    allowed_hosts=allowed_hosts,
+    max_redirects=4,
+)
+source = RemoteHTTPSource(
+    resolved.final_url,
+    allowed_hosts=allowed_hosts,
+    budget=ResourceBudget(max_bytes=1 << 20, max_total_bytes=1 << 30),
+)
+```
+
+Every hop is independently checked for HTTPS, port 443, an exact allowlisted
+hostname, and public DNS addresses. Redirects are bounded; loops, missing
+locations, private-address targets, and unapproved hosts are refused. The
+resolver performs HEAD requests only and does not download model weights.
+Signed query strings are retained only in the in-memory final URL needed by the
+subsequent range source; returned locators and redirect-chain evidence omit
+query strings. The final object is still revision-pinned by
+`RemoteHTTPSource.describe()` and its subsequent conditional range reads.
