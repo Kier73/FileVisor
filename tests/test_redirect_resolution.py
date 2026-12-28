@@ -71,7 +71,8 @@ class RedirectResolutionTests(unittest.TestCase):
         )
 
         def private_dns(host, port, type):
-            return [(None, None, None, None, ("127.0.0.1", port))]
+            address = "127.0.0.1" if host == "cdn.models.example" else "93.184.216.34"
+            return [(None, None, None, None, (address, port))]
 
         with self.assertRaises(PolicyError):
             resolve_public_https_redirects(
