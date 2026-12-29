@@ -1,0 +1,3 @@
+# Pin SHA-256-sealed capability artifacts and manifests to LF across Windows/Linux/macOS checkouts.
+src/filevisor/range_bus.py text eol=lf
+capabilities/*.capability.json text eol=lf
