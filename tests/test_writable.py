@@ -156,13 +156,18 @@ class LocalFileCASAddressSpaceTests(unittest.TestCase):
         outside = self.root.parent / (self.root.name + "-outside")
         outside.write_text("outside", encoding="utf-8")
         try:
-            (self.root / "escape").symlink_to(outside)
             with self.assertRaises(PolicyError):
                 self.store.describe("../outside")
             with self.assertRaises(PolicyError):
-                self.store.describe("escape")
-            with self.assertRaises(PolicyError):
                 self.store.describe(".filevisor-write-ops/secret.json")
+            try:
+                (self.root / "escape").symlink_to(outside)
+            except OSError as exc:
+                if getattr(exc, "winerror", None) != 1314:
+                    raise
+            else:
+                with self.assertRaises(PolicyError):
+                    self.store.describe("escape")
         finally:
             outside.unlink(missing_ok=True)
 

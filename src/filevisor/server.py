@@ -6,17 +6,18 @@ sources without revision validators because a viewer may issue many ranges.
 """
 from __future__ import annotations
 
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import html
 import json
 import re
 import secrets
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 from .contracts import (
-    FileVisorError, PolicyError, RangeNotSatisfiable, SourceChangedError,
+    FileVisorError,
+    PolicyError,
+    RangeNotSatisfiable,
+    SourceChangedError,
 )
-
 
 _VIEWER_JS = r"""const status = document.getElementById("status");
 const pageInput = document.getElementById("page");
@@ -204,6 +205,7 @@ class LocalPDFRangeServer(ThreadingHTTPServer):
 
     daemon_threads = True
     allow_reuse_address = True
+    request_queue_size = 128
 
     def __init__(self, source, *, port: int = 0, host: str = "127.0.0.1"):
         if host != "127.0.0.1":
