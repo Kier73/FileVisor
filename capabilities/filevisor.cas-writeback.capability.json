@@ -1,0 +1,217 @@
+{
+  "compatibility": {
+    "envelope_schema": "vl.capability-envelope.v1",
+    "platforms": [
+      "windows",
+      "linux",
+      "darwin"
+    ],
+    "python": ">=3.11"
+  },
+  "dependencies": [],
+  "executable_artifacts": [
+    {
+      "entrypoint": "filevisor.range_bus:execute_cas_writeback_capability",
+      "id": "cas_writeback_callable",
+      "kind": "python_callable",
+      "path": "src/filevisor/range_bus.py",
+      "pythonpath": [
+        "src"
+      ],
+      "sha256": "d8863740a56e3edbadc022b32fa61b75c768179131fbfa17659b61477e8938fd"
+    }
+  ],
+  "identity": "filevisor.cas-writeback",
+  "input_contract": {
+    "properties": {
+      "bus_url": {
+        "min_length": 7,
+        "type": "string"
+      },
+      "expected_etag": {
+        "type": "string"
+      },
+      "expected_revision": {
+        "type": "string"
+      },
+      "idempotency_key": {
+        "type": "string"
+      },
+      "initial_bytes_base64": {
+        "min_length": 1,
+        "type": "string"
+      },
+      "payload_base64": {
+        "min_length": 1,
+        "type": "string"
+      },
+      "resource_id": {
+        "max_length": 128,
+        "min_length": 1,
+        "type": "string"
+      },
+      "writer_id": {
+        "max_length": 128,
+        "min_length": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "resource_id",
+      "payload_base64"
+    ],
+    "schema": "vl.contract.v1",
+    "type": "object"
+  },
+  "intention": {
+    "domain": "revision-fenced-storage",
+    "goal": "Execute revision-pinned concurrent CAS writeback with strong ETag fencing, idempotent replay safety, and exact HTTP 409 concurrent-writer vs HTTP 412 stale-revision conflict classification.",
+    "operations": [
+      "cas_writeback",
+      "classify_write_conflict",
+      "acquire_write_intent"
+    ],
+    "tags": [
+      "filevisor",
+      "cas",
+      "writeback",
+      "etag",
+      "if-match",
+      "conflict-classification",
+      "idempotent"
+    ]
+  },
+  "invariants": [
+    {
+      "description": "CAS writeback committed cleanly",
+      "field": "status",
+      "id": "inv.status_committed",
+      "op": "eq",
+      "value": "committed"
+    },
+    {
+      "description": "CAS write receipt passed cryptographic verification",
+      "field": "receipt_verified",
+      "id": "inv.receipt_verified_true",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "description": "New strong revision is a lowercase 64-hex SHA-256",
+      "field": "new_revision",
+      "id": "inv.new_revision_sha256",
+      "op": "sha256_hex"
+    },
+    {
+      "description": "CAS write receipt digest is a lowercase 64-hex SHA-256",
+      "field": "receipt_digest",
+      "id": "inv.receipt_digest_sha256",
+      "op": "sha256_hex"
+    },
+    "Distinguishes HTTP 409 concurrent sibling writer conflict from HTTP 412 stale-revision precondition failure"
+  ],
+  "output_contract": {
+    "properties": {
+      "new_etag": {
+        "min_length": 1,
+        "type": "string"
+      },
+      "new_revision": {
+        "max_length": 64,
+        "min_length": 64,
+        "type": "string"
+      },
+      "payload_sha256": {
+        "max_length": 64,
+        "min_length": 64,
+        "type": "string"
+      },
+      "previous_revision": {
+        "max_length": 64,
+        "min_length": 64,
+        "type": "string"
+      },
+      "receipt_digest": {
+        "max_length": 64,
+        "min_length": 64,
+        "type": "string"
+      },
+      "receipt_verified": {
+        "type": "boolean"
+      },
+      "replayed": {
+        "type": "boolean"
+      },
+      "resource_id": {
+        "min_length": 1,
+        "type": "string"
+      },
+      "schema": {
+        "enum": [
+          "filevisor.bus-cas-write-receipt.v1"
+        ],
+        "type": "string"
+      },
+      "size": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "status": {
+        "enum": [
+          "committed"
+        ],
+        "type": "string"
+      },
+      "version": {
+        "minimum": 2,
+        "type": "integer"
+      },
+      "writer_id": {
+        "min_length": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "schema",
+      "status",
+      "receipt_verified",
+      "resource_id",
+      "writer_id",
+      "previous_revision",
+      "new_revision",
+      "new_etag",
+      "version",
+      "size",
+      "payload_sha256",
+      "replayed",
+      "receipt_digest"
+    ],
+    "schema": "vl.contract.v1",
+    "type": "object"
+  },
+  "provenance": {
+    "author": "Kier73 <kier73research@gmail.com>",
+    "created_at": "2026-12-29T16:00:00Z",
+    "digest_algorithm": "sha256",
+    "envelope_sha256": "361215509e30d4ac6a73392d3bc9bdf1795b684d83e37bf482d9f7dc74ec9522",
+    "producer": "FileVisor"
+  },
+  "resource_requirements": {
+    "deterministic": true,
+    "max_bytes_transferred": 16777216,
+    "max_memory_bytes": 16777216,
+    "max_wall_seconds": 30,
+    "network_policy": "loopback_only"
+  },
+  "schema": "vl.capability-envelope.v1",
+  "source_repository": "FileVisor",
+  "source_revision": "6f5a611f89ac703f19aec360df7dbbfb72e588c3",
+  "verification_evidence": {
+    "failed_count": 0,
+    "passed": true,
+    "protocol": "Strong-ETag CAS PUT + Idempotency Journal + 409 Concurrent vs 412 Stale Classification",
+    "status": "verified",
+    "suite": "tests/test_range_bus.py"
+  },
+  "version": "1.0.0"
+}

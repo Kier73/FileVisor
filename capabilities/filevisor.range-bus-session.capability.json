@@ -1,0 +1,268 @@
+{
+  "compatibility": {
+    "envelope_schema": "vl.capability-envelope.v1",
+    "platforms": [
+      "windows",
+      "linux",
+      "darwin"
+    ],
+    "python": ">=3.11"
+  },
+  "dependencies": [],
+  "executable_artifacts": [
+    {
+      "entrypoint": "filevisor.range_bus:execute_range_session_capability",
+      "id": "range_bus_session_callable",
+      "kind": "python_callable",
+      "path": "src/filevisor/range_bus.py",
+      "pythonpath": [
+        "src"
+      ],
+      "sha256": "d8863740a56e3edbadc022b32fa61b75c768179131fbfa17659b61477e8938fd"
+    }
+  ],
+  "identity": "filevisor.range-bus-session",
+  "input_contract": {
+    "properties": {
+      "bus_url": {
+        "min_length": 7,
+        "type": "string"
+      },
+      "coalesce_gap": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "expected_etag": {
+        "type": "string"
+      },
+      "expected_revision": {
+        "type": "string"
+      },
+      "ranges": {
+        "items": {
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "length": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "start": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "start",
+            "length"
+          ],
+          "type": "object"
+        },
+        "min_items": 1,
+        "type": "array"
+      },
+      "resource_bytes_base64": {
+        "min_length": 1,
+        "type": "string"
+      },
+      "resource_id": {
+        "max_length": 128,
+        "min_length": 1,
+        "type": "string"
+      },
+      "use_multipart": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "resource_id",
+      "ranges"
+    ],
+    "schema": "vl.contract.v1",
+    "type": "object"
+  },
+  "intention": {
+    "domain": "bounded-remote-observation",
+    "goal": "Execute multi-range coalesced HTTP-206 observation sessions pinned to a strong ETag with fail-closed HTTP 412 drift refusal and cryptographic Merkle inclusion receipts.",
+    "operations": [
+      "observe_multi_range_session",
+      "coalesce_byte_ranges",
+      "verify_merkle_slice_receipt"
+    ],
+    "tags": [
+      "filevisor",
+      "http-206",
+      "multipart-byteranges",
+      "etag",
+      "if-match",
+      "merkle-receipt",
+      "partial-observation"
+    ]
+  },
+  "invariants": [
+    {
+      "description": "Observation session receipt passed full verification",
+      "field": "status",
+      "id": "inv.status_verified",
+      "op": "eq",
+      "value": "verified"
+    },
+    {
+      "description": "Independent Merkle receipt verification returned True",
+      "field": "receipt_verified",
+      "id": "inv.receipt_verified_true",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "description": "Observed bytes never exceed total resource bytes",
+      "field": "bytes_observed",
+      "id": "inv.bytes_bounded_by_total",
+      "op": "field_le_field",
+      "other_field": "total_bytes"
+    },
+    {
+      "description": "Observation session Merkle root is a lowercase 64-hex SHA-256",
+      "field": "session_merkle_root",
+      "id": "inv.merkle_root_sha256",
+      "op": "sha256_hex"
+    },
+    {
+      "description": "Observation session receipt digest is a lowercase 64-hex SHA-256",
+      "field": "receipt_digest",
+      "id": "inv.receipt_digest_sha256",
+      "op": "sha256_hex"
+    },
+    "Fail-closed HTTP 412 refusal on any strong-ETag mid-session drift; zero HTTP 200 full-object fallback"
+  ],
+  "output_contract": {
+    "properties": {
+      "bytes_observed": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "bytes_requested": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "coalesced_span_count": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "etag": {
+        "min_length": 1,
+        "type": "string"
+      },
+      "http_requests": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "observation_ratio": {
+        "maximum": 1.0,
+        "minimum": 0.0,
+        "type": "number"
+      },
+      "receipt_digest": {
+        "max_length": 64,
+        "min_length": 64,
+        "type": "string"
+      },
+      "receipt_verified": {
+        "type": "boolean"
+      },
+      "requested_range_count": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "resource_id": {
+        "min_length": 1,
+        "type": "string"
+      },
+      "revision_id": {
+        "max_length": 64,
+        "min_length": 64,
+        "type": "string"
+      },
+      "schema": {
+        "enum": [
+          "filevisor.observation-session-receipt.v1"
+        ],
+        "type": "string"
+      },
+      "session_merkle_root": {
+        "max_length": 64,
+        "min_length": 64,
+        "type": "string"
+      },
+      "session_receipt": {
+        "type": "object"
+      },
+      "slices": {
+        "min_items": 1,
+        "type": "array"
+      },
+      "status": {
+        "enum": [
+          "verified"
+        ],
+        "type": "string"
+      },
+      "total_bytes": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "version": {
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "schema",
+      "status",
+      "receipt_verified",
+      "resource_id",
+      "etag",
+      "revision_id",
+      "version",
+      "session_merkle_root",
+      "receipt_digest",
+      "bytes_observed",
+      "bytes_requested",
+      "total_bytes",
+      "observation_ratio",
+      "coalesced_span_count",
+      "requested_range_count",
+      "http_requests",
+      "slices",
+      "session_receipt"
+    ],
+    "schema": "vl.contract.v1",
+    "type": "object"
+  },
+  "provenance": {
+    "author": "Kier73 <kier73research@gmail.com>",
+    "created_at": "2026-12-29T16:00:00Z",
+    "digest_algorithm": "sha256",
+    "envelope_sha256": "14c118fb7745d735355dd7cb09664af8d8ddc69b5ff3ca5df21649ac09e9dd1a",
+    "producer": "FileVisor"
+  },
+  "resource_requirements": {
+    "deterministic": true,
+    "max_bytes_transferred": 33554432,
+    "max_memory_bytes": 16777216,
+    "max_wall_seconds": 30,
+    "network_policy": "loopback_only"
+  },
+  "schema": "vl.capability-envelope.v1",
+  "source_repository": "FileVisor",
+  "source_revision": "6f5a611f89ac703f19aec360df7dbbfb72e588c3",
+  "verification_evidence": {
+    "failed_count": 0,
+    "passed": true,
+    "protocol": "HTTP-206 Coalesced + Multipart Range + If-Match Strong-ETag + HTTP 412 + Merkle Receipt",
+    "status": "verified",
+    "suite": "tests/test_range_bus.py"
+  },
+  "version": "1.0.0"
+}
