@@ -61,7 +61,8 @@
       "payload_base64"
     ],
     "schema": "vl.contract.v1",
-    "type": "object"
+    "type": "object",
+    "media_type": "application/json"
   },
   "intention": {
     "domain": "revision-fenced-storage",
