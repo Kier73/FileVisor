@@ -476,6 +476,11 @@ class ObservationSessionResult:
     def observation_ratio(self) -> float:
         return self.bytes_observed / max(1, self.total_bytes)
 
+    @property
+    def observation_ratio_ppm(self) -> int:
+        """Return the observed fraction as exact integer parts per million."""
+        return round(self.bytes_observed * 1_000_000 / max(1, self.total_bytes))
+
 
 @dataclass(frozen=True)
 class BusCASWriteReceipt:
@@ -2027,7 +2032,7 @@ def execute_range_session_capability(payload: Mapping[str, Any]) -> dict[str, An
         "bytes_observed": session.bytes_observed,
         "bytes_requested": session.bytes_requested,
         "total_bytes": session.total_bytes,
-        "observation_ratio": round(session.observation_ratio, 8),
+        "observation_ratio_ppm": session.observation_ratio_ppm,
         "coalesced_span_count": len(session.coalesced_spans),
         "requested_range_count": len(specs),
         "http_requests": session.http_requests,
