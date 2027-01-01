@@ -21,8 +21,8 @@
       "pythonpath": [
         "src"
       ],
-      "sha256": "d8863740a56e3edbadc022b32fa61b75c768179131fbfa17659b61477e8938fd",
-      "size_bytes": 85186
+      "sha256": "149e0b2536440fa33891ed324f09704ea0e061faf03377947a54908cc7f3182c",
+      "size_bytes": 85416
     }
   ],
   "identity": "filevisor.cas-writeback",
@@ -109,14 +109,14 @@
     "author": "Kier73 <kier73research@gmail.com>",
     "created_at": "2026-12-29T16:00:00Z",
     "digest_algorithm": "sha256",
-    "envelope_sha256": "1f7408e49ebefbefaf995863c9467fdd3c84aa8333eba385ba9fb307c541c271",
     "producer": "FileVisor",
     "created_by": "Kier73 <kier73research@gmail.com>",
     "lineage_kind": "atomic_peer",
     "parent_capabilities": [],
     "supersedes": null,
     "source_repository": "FileVisor",
-    "source_revision": "68ba7f50e3718a092774e600f75bb333b953826d"
+    "source_revision": "68ba7f50e3718a092774e600f75bb333b953826d",
+    "envelope_sha256": "9ad12ebe28f5198c7dc5a8e0047feaed77fbe8ef7413c181f9286ed4929367d6"
   },
   "resource_requirements": {
     "deterministic": true,
