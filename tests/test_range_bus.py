@@ -93,6 +93,10 @@ class RangeBusSessionAndCASTests(unittest.TestCase):
             self.assertEqual(len(res1.coalesced_spans), 3)
             self.assertEqual(res1.http_requests, 4)  # 1 HEAD + 3 coalesced GET-206
             self.assertLess(res1.observation_ratio, 0.01)
+            self.assertEqual(
+                res1.observation_ratio_ppm,
+                round(res1.bytes_observed * 1_000_000 / max(1, res1.total_bytes)),
+            )
             self.assertTrue(res1.receipt.verify())
             self.assertEqual(res1.metadata.etag, meta.etag)
 
