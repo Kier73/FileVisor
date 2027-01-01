@@ -80,7 +80,8 @@
       "ranges"
     ],
     "schema": "vl.contract.v1",
-    "type": "object"
+    "type": "object",
+    "media_type": "application/json"
   },
   "intention": {
     "domain": "bounded-remote-observation",
@@ -239,14 +240,15 @@
       "session_receipt"
     ],
     "schema": "vl.contract.v1",
-    "type": "object"
+    "type": "object",
+    "media_type": "application/json"
   },
   "provenance": {
     "author": "Kier73 <kier73research@gmail.com>",
     "created_at": "2026-12-29T16:00:00Z",
     "digest_algorithm": "sha256",
-    "envelope_sha256": "e70502a4b4fcb51d09a3c7f2d1eb4a5444ee437686f83cf504bef5602c16a69d",
-    "producer": "FileVisor"
+    "producer": "FileVisor",
+    "envelope_sha256": "d07e363278055bf384fcb9887f71f88e123a879601c475fc5b6d2672814212e6"
   },
   "resource_requirements": {
     "deterministic": true,
