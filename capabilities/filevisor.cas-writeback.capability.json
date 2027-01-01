@@ -2,11 +2,14 @@
   "compatibility": {
     "envelope_schema": "vl.capability-envelope.v1",
     "platforms": [
-      "windows",
+      "darwin",
       "linux",
-      "darwin"
+      "windows"
     ],
-    "python": ">=3.11"
+    "python": ">=3.11",
+    "protocol_version": "vl.capability-envelope.v1",
+    "python_min": "3.11",
+    "zero_float_wire": true
   },
   "dependencies": [],
   "executable_artifacts": [
@@ -18,51 +21,29 @@
       "pythonpath": [
         "src"
       ],
-      "sha256": "d8863740a56e3edbadc022b32fa61b75c768179131fbfa17659b61477e8938fd"
+      "sha256": "d8863740a56e3edbadc022b32fa61b75c768179131fbfa17659b61477e8938fd",
+      "size_bytes": 85186
     }
   ],
   "identity": "filevisor.cas-writeback",
   "input_contract": {
-    "properties": {
-      "bus_url": {
-        "min_length": 7,
-        "type": "string"
-      },
-      "expected_etag": {
-        "type": "string"
-      },
-      "expected_revision": {
-        "type": "string"
-      },
-      "idempotency_key": {
-        "type": "string"
-      },
-      "initial_bytes_base64": {
-        "min_length": 1,
-        "type": "string"
-      },
-      "payload_base64": {
-        "min_length": 1,
-        "type": "string"
-      },
-      "resource_id": {
-        "max_length": 128,
-        "min_length": 1,
-        "type": "string"
-      },
-      "writer_id": {
-        "max_length": 128,
-        "min_length": 1,
-        "type": "string"
-      }
-    },
-    "required": [
-      "resource_id",
-      "payload_base64"
-    ],
     "schema": "vl.contract.v1",
-    "type": "object",
-    "media_type": "application/json"
+    "media_type": "application/json",
+    "required_fields": [
+      "payload_base64",
+      "resource_id"
+    ],
+    "field_types": {
+      "bus_url": "str",
+      "expected_etag": "str",
+      "expected_revision": "str",
+      "idempotency_key": "str",
+      "initial_bytes_base64": "str",
+      "payload_base64": "str",
+      "resource_id": "str",
+      "writer_id": "str"
+    },
+    "required_invariants": []
   },
   "intention": {
     "domain": "revision-fenced-storage",
@@ -83,137 +64,90 @@
     ]
   },
   "invariants": [
-    {
-      "description": "CAS writeback committed cleanly",
-      "field": "status",
-      "id": "inv.status_committed",
-      "op": "eq",
-      "value": "committed"
-    },
-    {
-      "description": "CAS write receipt passed cryptographic verification",
-      "field": "receipt_verified",
-      "id": "inv.receipt_verified_true",
-      "op": "eq",
-      "value": true
-    },
-    {
-      "description": "New strong revision is a lowercase 64-hex SHA-256",
-      "field": "new_revision",
-      "id": "inv.new_revision_sha256",
-      "op": "sha256_hex"
-    },
-    {
-      "description": "CAS write receipt digest is a lowercase 64-hex SHA-256",
-      "field": "receipt_digest",
-      "id": "inv.receipt_digest_sha256",
-      "op": "sha256_hex"
-    },
-    "Distinguishes HTTP 409 concurrent sibling writer conflict from HTTP 412 stale-revision precondition failure"
+    "Distinguishes HTTP 409 concurrent sibling writer conflict from HTTP 412 stale-revision precondition failure",
+    "inv.new_revision_sha256",
+    "inv.receipt_digest_sha256",
+    "inv.receipt_verified_true",
+    "inv.status_committed"
   ],
   "output_contract": {
-    "properties": {
-      "new_etag": {
-        "min_length": 1,
-        "type": "string"
-      },
-      "new_revision": {
-        "max_length": 64,
-        "min_length": 64,
-        "type": "string"
-      },
-      "payload_sha256": {
-        "max_length": 64,
-        "min_length": 64,
-        "type": "string"
-      },
-      "previous_revision": {
-        "max_length": 64,
-        "min_length": 64,
-        "type": "string"
-      },
-      "receipt_digest": {
-        "max_length": 64,
-        "min_length": 64,
-        "type": "string"
-      },
-      "receipt_verified": {
-        "type": "boolean"
-      },
-      "replayed": {
-        "type": "boolean"
-      },
-      "resource_id": {
-        "min_length": 1,
-        "type": "string"
-      },
-      "schema": {
-        "enum": [
-          "filevisor.bus-cas-write-receipt.v1"
-        ],
-        "type": "string"
-      },
-      "size": {
-        "minimum": 1,
-        "type": "integer"
-      },
-      "status": {
-        "enum": [
-          "committed"
-        ],
-        "type": "string"
-      },
-      "version": {
-        "minimum": 2,
-        "type": "integer"
-      },
-      "writer_id": {
-        "min_length": 1,
-        "type": "string"
-      }
-    },
-    "required": [
-      "schema",
-      "status",
-      "receipt_verified",
-      "resource_id",
-      "writer_id",
-      "previous_revision",
-      "new_revision",
-      "new_etag",
-      "version",
-      "size",
-      "payload_sha256",
-      "replayed",
-      "receipt_digest"
-    ],
     "schema": "vl.contract.v1",
-    "type": "object",
-    "media_type": "application/json"
+    "media_type": "application/json",
+    "provided_fields": [
+      "new_etag",
+      "new_revision",
+      "payload_sha256",
+      "previous_revision",
+      "receipt_digest",
+      "receipt_verified",
+      "replayed",
+      "resource_id",
+      "schema",
+      "size",
+      "status",
+      "version",
+      "writer_id"
+    ],
+    "field_types": {
+      "new_etag": "str",
+      "new_revision": "str",
+      "payload_sha256": "str",
+      "previous_revision": "str",
+      "receipt_digest": "str",
+      "receipt_verified": "bool",
+      "replayed": "bool",
+      "resource_id": "str",
+      "schema": "str",
+      "size": "int",
+      "status": "str",
+      "version": "int",
+      "writer_id": "str"
+    },
+    "guaranteed_invariants": []
   },
   "provenance": {
     "author": "Kier73 <kier73research@gmail.com>",
     "created_at": "2026-12-29T16:00:00Z",
     "digest_algorithm": "sha256",
-    "envelope_sha256": "d7a2ba71c61f1ce63b3af6b89734de4486436c1bc089632176a2d17dc477af21",
-    "producer": "FileVisor"
+    "envelope_sha256": "1f7408e49ebefbefaf995863c9467fdd3c84aa8333eba385ba9fb307c541c271",
+    "producer": "FileVisor",
+    "created_by": "Kier73 <kier73research@gmail.com>",
+    "lineage_kind": "atomic_peer",
+    "parent_capabilities": [],
+    "supersedes": null,
+    "source_repository": "FileVisor",
+    "source_revision": "68ba7f50e3718a092774e600f75bb333b953826d"
   },
   "resource_requirements": {
     "deterministic": true,
     "max_bytes_transferred": 16777216,
     "max_memory_bytes": 16777216,
     "max_wall_seconds": 30,
-    "network_policy": "loopback_only"
+    "network_policy": "loopback_only",
+    "max_memory_mb": 16,
+    "max_time_ms": 30000,
+    "network_required": true,
+    "external_packages": []
   },
   "schema": "vl.capability-envelope.v1",
   "source_repository": "FileVisor",
-  "source_revision": "6f5a611f89ac703f19aec360df7dbbfb72e588c3",
+  "source_revision": "68ba7f50e3718a092774e600f75bb333b953826d",
   "verification_evidence": {
     "failed_count": 0,
     "passed": true,
     "protocol": "Strong-ETag CAS PUT + Idempotency Journal + 409 Concurrent vs 412 Stale Classification",
-    "status": "verified",
-    "suite": "tests/test_range_bus.py"
+    "status": "VERIFIED",
+    "suite": "tests/test_range_bus.py",
+    "verifier": "GitHub Actions tests",
+    "workflow": "tests",
+    "workflow_run_id": 52770018440,
+    "source_revision": "68ba7f50e3718a092774e600f75bb333b953826d",
+    "result": "success",
+    "checks_passed": 1,
+    "test_vectors": [
+      "tests/test_range_bus.py"
+    ],
+    "evidence_digest": "b713f9c063b6b135111a171c84de557d30d20e3e838e386c862759bf84ddde36"
   },
   "version": "1.0.0"
 }
