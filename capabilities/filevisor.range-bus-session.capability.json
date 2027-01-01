@@ -18,7 +18,7 @@
       "pythonpath": [
         "src"
       ],
-      "sha256": "d8863740a56e3edbadc022b32fa61b75c768179131fbfa17659b61477e8938fd"
+      "sha256": "de8733aa265f4a8278668c156803e52e2a7fbbbd67e8cc2999be6717a4be3bae"
     }
   ],
   "identity": "filevisor.range-bus-session",
@@ -158,10 +158,11 @@
         "minimum": 1,
         "type": "integer"
       },
-      "observation_ratio": {
-        "maximum": 1.0,
-        "minimum": 0.0,
-        "type": "number"
+      "observation_ratio_ppm": {
+        "maximum": 1000000,
+        "minimum": 0,
+        "type": "integer",
+        "unit": "parts_per_million"
       },
       "receipt_digest": {
         "max_length": 64,
@@ -230,7 +231,7 @@
       "bytes_observed",
       "bytes_requested",
       "total_bytes",
-      "observation_ratio",
+      "observation_ratio_ppm",
       "coalesced_span_count",
       "requested_range_count",
       "http_requests",
@@ -244,7 +245,7 @@
     "author": "Kier73 <kier73research@gmail.com>",
     "created_at": "2026-12-29T16:00:00Z",
     "digest_algorithm": "sha256",
-    "envelope_sha256": "14c118fb7745d735355dd7cb09664af8d8ddc69b5ff3ca5df21649ac09e9dd1a",
+    "envelope_sha256": "e07fe0ff9c630c43631e1a8b75e76282ee2923fe856148b20d6c8c29c7d09422",
     "producer": "FileVisor"
   },
   "resource_requirements": {
@@ -256,7 +257,7 @@
   },
   "schema": "vl.capability-envelope.v1",
   "source_repository": "FileVisor",
-  "source_revision": "6f5a611f89ac703f19aec360df7dbbfb72e588c3",
+  "source_revision": "3e0fbfd89dc1fd1431a6520b1f313bcfb29136e8",
   "verification_evidence": {
     "failed_count": 0,
     "passed": true,
