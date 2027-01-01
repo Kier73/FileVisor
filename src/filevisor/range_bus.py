@@ -478,7 +478,7 @@ class ObservationSessionResult:
 
     @property
     def observation_ratio_ppm(self) -> int:
-        """Return the observed fraction as exact integer parts per million."""
+        """Mathematics: return round(10^6 * bytes_observed / total_bytes) as an integer."""
         return round(self.bytes_observed * 1_000_000 / max(1, self.total_bytes))
 
 
