@@ -6,12 +6,17 @@
       "linux",
       "windows"
     ],
-    "python": ">=3.11",
     "protocol_version": "vl.capability-envelope.v1",
+    "python": ">=3.11",
     "python_min": "3.11",
     "zero_float_wire": true
   },
-  "dependencies": [],
+  "dependencies": [
+    {
+      "identity": "filevisor.range-bus-session",
+      "version_constraint": ">=1.0.0,<2.0.0"
+    }
+  ],
   "executable_artifacts": [
     {
       "entrypoint": "filevisor.range_bus:execute_cas_writeback_capability",
@@ -27,12 +32,6 @@
   ],
   "identity": "filevisor.cas-writeback",
   "input_contract": {
-    "schema": "vl.contract.v1",
-    "media_type": "application/json",
-    "required_fields": [
-      "payload_base64",
-      "resource_id"
-    ],
     "field_types": {
       "bus_url": "str",
       "expected_etag": "str",
@@ -43,7 +42,13 @@
       "resource_id": "str",
       "writer_id": "str"
     },
-    "required_invariants": []
+    "media_type": "application/json",
+    "required_fields": [
+      "payload_base64",
+      "resource_id"
+    ],
+    "required_invariants": [],
+    "schema": "vl.contract.v1"
   },
   "intention": {
     "domain": "revision-fenced-storage",
@@ -71,7 +76,22 @@
     "inv.status_committed"
   ],
   "output_contract": {
-    "schema": "vl.contract.v1",
+    "field_types": {
+      "new_etag": "str",
+      "new_revision": "str",
+      "payload_sha256": "str",
+      "previous_revision": "str",
+      "receipt_digest": "str",
+      "receipt_verified": "bool",
+      "replayed": "bool",
+      "resource_id": "str",
+      "schema": "str",
+      "size": "int",
+      "status": "str",
+      "version": "int",
+      "writer_id": "str"
+    },
+    "guaranteed_invariants": [],
     "media_type": "application/json",
     "provided_fields": [
       "new_etag",
@@ -88,66 +108,51 @@
       "version",
       "writer_id"
     ],
-    "field_types": {
-      "new_etag": "str",
-      "new_revision": "str",
-      "payload_sha256": "str",
-      "previous_revision": "str",
-      "receipt_digest": "str",
-      "receipt_verified": "bool",
-      "replayed": "bool",
-      "resource_id": "str",
-      "schema": "str",
-      "size": "int",
-      "status": "str",
-      "version": "int",
-      "writer_id": "str"
-    },
-    "guaranteed_invariants": []
+    "schema": "vl.contract.v1"
   },
   "provenance": {
     "author": "Kier73 <kier73research@gmail.com>",
     "created_at": "2026-12-29T16:00:00Z",
-    "digest_algorithm": "sha256",
-    "producer": "FileVisor",
     "created_by": "Kier73 <kier73research@gmail.com>",
+    "digest_algorithm": "sha256",
+    "envelope_sha256": "c2b58ab3f3b75481946b05d6387b10612ae9a32d7172eebf259f65acda77e913",
     "lineage_kind": "atomic_peer",
     "parent_capabilities": [],
-    "supersedes": null,
+    "producer": "FileVisor",
     "source_repository": "FileVisor",
     "source_revision": "68ba7f50e3718a092774e600f75bb333b953826d",
-    "envelope_sha256": "9ad12ebe28f5198c7dc5a8e0047feaed77fbe8ef7413c181f9286ed4929367d6"
+    "supersedes": null
   },
   "resource_requirements": {
     "deterministic": true,
+    "external_packages": [],
     "max_bytes_transferred": 16777216,
     "max_memory_bytes": 16777216,
-    "max_wall_seconds": 30,
-    "network_policy": "loopback_only",
     "max_memory_mb": 16,
     "max_time_ms": 30000,
-    "network_required": true,
-    "external_packages": []
+    "max_wall_seconds": 30,
+    "network_policy": "loopback_only",
+    "network_required": true
   },
   "schema": "vl.capability-envelope.v1",
   "source_repository": "FileVisor",
   "source_revision": "68ba7f50e3718a092774e600f75bb333b953826d",
   "verification_evidence": {
+    "checks_passed": 1,
+    "evidence_digest": "b713f9c063b6b135111a171c84de557d30d20e3e838e386c862759bf84ddde36",
     "failed_count": 0,
     "passed": true,
     "protocol": "Strong-ETag CAS PUT + Idempotency Journal + 409 Concurrent vs 412 Stale Classification",
+    "result": "success",
+    "source_revision": "68ba7f50e3718a092774e600f75bb333b953826d",
     "status": "VERIFIED",
     "suite": "tests/test_range_bus.py",
-    "verifier": "GitHub Actions tests",
-    "workflow": "tests",
-    "workflow_run_id": 52770018440,
-    "source_revision": "68ba7f50e3718a092774e600f75bb333b953826d",
-    "result": "success",
-    "checks_passed": 1,
     "test_vectors": [
       "tests/test_range_bus.py"
     ],
-    "evidence_digest": "b713f9c063b6b135111a171c84de557d30d20e3e838e386c862759bf84ddde36"
+    "verifier": "GitHub Actions tests",
+    "workflow": "tests",
+    "workflow_run_id": 52770018440
   },
   "version": "1.0.0"
 }

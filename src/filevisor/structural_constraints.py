@@ -5,11 +5,30 @@ contract and only accepts exact rational constraint coordinates.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+import os
 import re
-from typing import Mapping, Sequence
+import sys
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
 
-from structural_evidence import analyze_constraints
+try:
+    from structural_evidence import analyze_constraints
+except ModuleNotFoundError:
+    _env_dir = os.environ.get("STRUCTURAL_EVIDENCE_DIR")
+    _candidates = [Path(_env_dir)] if _env_dir else []
+    _ws_root = Path(__file__).resolve().parents[3]
+    _candidates.extend(
+        (
+            _ws_root / "In-Formation-Space-main" / "experiments" / "bsd-structural-transfer",
+            _ws_root / "In-Formation-Space" / "experiments" / "bsd-structural-transfer",
+        )
+    )
+    for _cand in _candidates:
+        if (_cand / "structural_evidence.py").is_file() and str(_cand) not in sys.path:
+            sys.path.insert(0, str(_cand))
+            break
+    from structural_evidence import analyze_constraints
 from .contracts import digest
 
 
@@ -52,7 +71,7 @@ def compose_structural_constraints(
         if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
             raise ValueError(f"{name} must be a 64-character lowercase SHA-256 digest")
     if not isinstance(locator, Mapping):
-        raise ValueError("locator must be a mapping")
+        raise TypeError("locator must be a mapping")
     report = analyze_constraints(coefficients, rhs)
     canonical_coefficients = [[str(value) for value in row] for row in coefficients]
     canonical_rhs = [str(value) for value in rhs]
